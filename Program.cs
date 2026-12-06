@@ -62,6 +62,28 @@ app.MapGet("/api/whoami", (ClaimsPrincipal u) => Results.Ok(new
     roles = u.FindAll("role").Select(c => c.Value)
 })).RequireAuthorization();
 
+// Same-origin helper cho giao diện khi chạy kiểm thử SSO cục bộ (http://127.0.0.1 / localhost)
+app.MapGet("/api/auth/sso-token", async (string? sub, string? name, string? role) =>
+{
+    if (!ssoAuthority.StartsWith("http://127.0.0.1", StringComparison.OrdinalIgnoreCase)
+        && !ssoAuthority.StartsWith("http://localhost", StringComparison.OrdinalIgnoreCase))
+        return Results.NotFound(new { error = "Chỉ hỗ trợ SSO cục bộ." });
+    try
+    {
+        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(3) };
+        var uSub = Uri.EscapeDataString(string.IsNullOrWhiteSpace(sub) ? "kien" : sub.Trim());
+        var uName = Uri.EscapeDataString(string.IsNullOrWhiteSpace(name) ? "Kien" : name.Trim());
+        var uRole = Uri.EscapeDataString(string.IsNullOrWhiteSpace(role) ? "admin" : role.Trim());
+        var tok = (await http.GetStringAsync($"{ssoAuthority.TrimEnd('/')}/token?sub={uSub}&name={uName}&role={uRole}&raw=1")).Trim();
+        if (string.IsNullOrWhiteSpace(tok)) return Results.Problem("SSO trả về token rỗng.");
+        return Results.Ok(new { access_token = tok, token_type = "Bearer", authority = ssoAuthority });
+    }
+    catch (Exception ex)
+    {
+        return Results.Json(new { error = $"Không kết nối được SSO ({ssoAuthority}): {ex.Message}" }, statusCode: 502);
+    }
+}).AllowAnonymous();
+
 // Multi-tenant (merchant): org = header X-Api-Key / cookie org_key.
 app.Use(async (ctx, next) =>
 {
@@ -319,7 +341,7 @@ app.MapGet("/api/reconcile/batches", async (AppDbContext db, ITenantContext tc, 
         .ToListAsync();
 
     return Results.Ok(list);
-});
+}).RequireAuthorization();
 
 // 3) Lấy chi tiết 1 đợt đối soát kèm các dòng giao dịch
 app.MapGet("/api/reconcile/batches/{id:long}", async (long id, AppDbContext db, ITenantContext tc) =>
@@ -461,7 +483,7 @@ app.MapGet("/api/spa/payments", async (AppDbContext db, ITenantContext tc, strin
     }).ToListAsync();
 
     return Results.Ok(list);
-});
+}).RequireAuthorization();
 
 app.MapPost("/api/spa/payments", async (CreatePayReqDto dto, VnPayService vnp, AppDbContext db, ITenantContext tc, HttpContext ctx) =>
 {
@@ -504,7 +526,7 @@ app.MapPost("/api/spa/payments", async (CreatePayReqDto dto, VnPayService vnp, A
         qrContent,
         intent.CreatedAt
     });
-});
+}).RequireAuthorization();
 
 app.MapPost("/api/spa/payments/{id:long}/confirm", async (long id, ConfirmPayDto? dto, AppDbContext db, ITenantContext tc) =>
 {
@@ -523,7 +545,7 @@ app.MapPost("/api/spa/payments/{id:long}/confirm", async (long id, ConfirmPayDto
     await tx.CommitAsync();
 
     return Results.Ok(new { p.Id, p.TxnRef, status = p.Status.ToString(), p.PaidAt, p.VnpTransactionNo, msg = "Đã xác nhận thanh toán thành công." });
-});
+}).RequireAuthorization();
 
 app.MapPost("/api/spa/payments/{id:long}/refund", async (long id, RefundPayDto? dto, AppDbContext db, ITenantContext tc) =>
 {
@@ -540,14 +562,14 @@ app.MapPost("/api/spa/payments/{id:long}/refund", async (long id, RefundPayDto? 
     await tx.CommitAsync();
 
     return Results.Ok(new { p.Id, p.TxnRef, status = p.Status.ToString(), p.RefundedAt, p.RefundReason, msg = "Đã hoàn tiền giao dịch." });
-});
+}).RequireAuthorization();
 
 app.MapPost("/api/spa/reconcile/batches/{id:long}/resolve/{detailId:long}", async (long id, long detailId, ResolveDto? dto, ReconcileService recService, ITenantContext tc) =>
 {
     var (ok, msg, batch) = await recService.ResolveDiscrepancyAsync(id, detailId, tc.OrgId, dto?.Note);
     if (!ok) return Results.BadRequest(new { error = msg });
     return Results.Ok(new { ok, msg, batchStatus = batch!.Status.ToString(), batch.MatchedCount, batch.MismatchedCount, batch.UnmatchedCount, batch.MatchedAmount });
-});
+}).RequireAuthorization();
 
 app.MapGet("/api/spa/settlement", async (AppDbContext db, ITenantContext tc) =>
 {
@@ -579,7 +601,7 @@ app.MapGet("/api/spa/settlement", async (AppDbContext db, ITenantContext tc) =>
         refundCount = payments.Count(p => p.Status == PayStatus.Refunded),
         byProvider
     });
-});
+}).RequireAuthorization();
 
 app.Run();
 
