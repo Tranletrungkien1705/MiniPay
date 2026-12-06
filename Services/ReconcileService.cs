@@ -248,6 +248,51 @@ public sealed class ReconcileService(AppDbContext db)
         await db.SaveChangesAsync();
         return batch;
     }
+
+    /// <summary>Xử lý sai lệch thủ công cho 1 dòng sao kê (AmountMismatch / NotFound) và cập nhật lại tổng kết lô.</summary>
+    public async Task<(bool ok, string msg, ReconcileBatch? batch)> ResolveDiscrepancyAsync(
+        long batchId, long detailId, Guid orgId, string? note)
+    {
+        using var tx = await db.Database.BeginTransactionAsync();
+        var batch = await db.ReconcileBatches
+            .Include(b => b.Details)
+            .FirstOrDefaultAsync(b => b.Id == batchId && b.OrgId == orgId);
+        if (batch == null) return (false, $"Không tìm thấy đợt đối soát #{batchId}.", null);
+
+        var detail = batch.Details.FirstOrDefault(d => d.Id == detailId);
+        if (detail == null) return (false, $"Không tìm thấy dòng sao kê #{detailId}.", null);
+        if (detail.MatchStatus == MatchStatus.Matched) return (false, "Dòng sao kê này đã khớp.", batch);
+
+        detail.MatchStatus = MatchStatus.Matched;
+        detail.MatchedAt = DateTime.Now;
+        detail.DiscrepancyReason = string.IsNullOrWhiteSpace(note)
+            ? "Đã xác nhận xử lý chênh lệch thủ công."
+            : $"Đã xử lý thủ công: {note.Trim()}";
+
+        if (detail.PaymentIntentId.HasValue)
+        {
+            var pay = await db.Payments.FirstOrDefaultAsync(p => p.Id == detail.PaymentIntentId.Value && p.OrgId == orgId);
+            if (pay != null && pay.Status == PayStatus.Pending)
+            {
+                pay.Status = PayStatus.Paid;
+                pay.PaidAt = detail.TxnTime;
+                pay.ResponseCode = "00";
+                pay.BankCode = batch.BankCode;
+                pay.VnpTransactionNo = detail.BankTxnNo;
+            }
+        }
+
+        batch.MatchedCount = batch.Details.Count(d => d.MatchStatus == MatchStatus.Matched);
+        batch.MismatchedCount = batch.Details.Count(d => d.MatchStatus == MatchStatus.AmountMismatch);
+        batch.UnmatchedCount = batch.Details.Count(d => d.MatchStatus == MatchStatus.NotFound);
+        batch.MatchedAmount = batch.Details.Where(d => d.MatchStatus == MatchStatus.Matched).Sum(d => d.Amount);
+        batch.Status = (batch.MismatchedCount > 0 || batch.UnmatchedCount > 0) ? ReconcileStatus.Discrepant : ReconcileStatus.Completed;
+        batch.CompletedAt = DateTime.Now;
+
+        await db.SaveChangesAsync();
+        await tx.CommitAsync();
+        return (true, "Đã xử lý sai lệch và cập nhật kết quả lô đối soát.", batch);
+    }
 }
 
 public sealed record BankStatementInputDto(

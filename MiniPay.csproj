@@ -6,6 +6,10 @@
     <RootNamespace>MiniPay</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Remove="MiniPay.Tests/**/*.cs" />
+    <Content Remove="MiniPay.Tests/**/*" />
+  </ItemGroup>
+  <ItemGroup>
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="8.0.10" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="8.0.10" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="8.0.10" />

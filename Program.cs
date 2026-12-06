@@ -427,9 +427,167 @@ app.MapGet("/api/reconcile/summary", async (AppDbContext db, ITenantContext tc) 
     });
 });
 
+// ===== SPA Workflow Endpoints (Payment Requests, Bank QR, Confirm/Refund, Settlement Ledger, Discrepancy Resolve) =====
+
+app.MapGet("/api/spa/payments", async (AppDbContext db, ITenantContext tc, string? status, string? provider, string? q) =>
+{
+    var query = db.Payments.Where(p => p.OrgId == tc.OrgId);
+    if (!string.IsNullOrWhiteSpace(status) && Enum.TryParse<PayStatus>(status, true, out var st))
+        query = query.Where(p => p.Status == st);
+    if (!string.IsNullOrWhiteSpace(provider))
+        query = query.Where(p => p.Provider == provider);
+    if (!string.IsNullOrWhiteSpace(q))
+    {
+        var pat = $"%{q.Trim()}%";
+        query = query.Where(p => EF.Functions.Like(p.TxnRef, pat) || EF.Functions.Like(p.OrderId, pat) || EF.Functions.Like(p.OrderInfo, pat));
+    }
+
+    var list = await query.OrderByDescending(p => p.CreatedAt).Take(200).Select(p => new
+    {
+        p.Id,
+        p.TxnRef,
+        p.OrderId,
+        p.Amount,
+        p.OrderInfo,
+        p.Provider,
+        status = p.Status.ToString(),
+        p.ResponseCode,
+        p.BankCode,
+        p.VnpTransactionNo,
+        p.CreatedAt,
+        p.PaidAt,
+        p.RefundedAt,
+        p.RefundReason
+    }).ToListAsync();
+
+    return Results.Ok(list);
+});
+
+app.MapPost("/api/spa/payments", async (CreatePayReqDto dto, VnPayService vnp, AppDbContext db, ITenantContext tc, HttpContext ctx) =>
+{
+    if (dto.Amount <= 0) return Results.BadRequest(new { error = "Số tiền thanh toán phải > 0 VND." });
+    var provider = string.IsNullOrWhiteSpace(dto.Provider) ? "vnpay" : dto.Provider.Trim().ToLowerInvariant();
+    var txnRef = $"TXN-{DateTime.Now:yyyyMMddHHmmss}-{Random.Shared.Next(100, 999)}";
+    var orderId = string.IsNullOrWhiteSpace(dto.OrderId) ? $"ORD-{DateTime.Now:HHmmss}" : dto.OrderId.Trim();
+    var orderInfo = string.IsNullOrWhiteSpace(dto.OrderInfo) ? $"Thanh toan don {orderId}" : dto.OrderInfo.Trim();
+    var bankCode = string.IsNullOrWhiteSpace(dto.BankCode) ? (provider == "bank_qr" ? "VCB" : "VNPAYQR") : dto.BankCode.Trim();
+
+    var intent = new PaymentIntent
+    {
+        OrgId = tc.OrgId,
+        TxnRef = txnRef,
+        OrderId = orderId,
+        Amount = dto.Amount,
+        OrderInfo = orderInfo,
+        Provider = provider,
+        BankCode = bankCode,
+        Status = PayStatus.Pending
+    };
+    db.Payments.Add(intent);
+    await db.SaveChangesAsync();
+
+    var baseUrl = $"{ctx.Request.Scheme}://{ctx.Request.Host}";
+    var payUrl = vnp.BuildPaymentUrl(txnRef, dto.Amount, orderInfo, "127.0.0.1", $"{baseUrl}/api/pay/return", bankCode);
+    var qrContent = $"VIETQR|0011004123456|{bankCode}|{dto.Amount}|{txnRef}";
+
+    return Results.Ok(new
+    {
+        intent.Id,
+        intent.TxnRef,
+        intent.OrderId,
+        intent.Amount,
+        intent.OrderInfo,
+        intent.Provider,
+        intent.BankCode,
+        status = intent.Status.ToString(),
+        payUrl,
+        qrContent,
+        intent.CreatedAt
+    });
+});
+
+app.MapPost("/api/spa/payments/{id:long}/confirm", async (long id, ConfirmPayDto? dto, AppDbContext db, ITenantContext tc) =>
+{
+    using var tx = await db.Database.BeginTransactionAsync();
+    var p = await db.Payments.FirstOrDefaultAsync(x => x.Id == id && x.OrgId == tc.OrgId);
+    if (p is null) return Results.NotFound(new { error = $"Không tìm thấy giao dịch #{id}." });
+    if (p.Status != PayStatus.Pending)
+        return Results.BadRequest(new { error = $"Chỉ xác nhận được giao dịch đang Chờ thanh toán (hiện tại: {p.Status})." });
+
+    p.Status = PayStatus.Paid;
+    p.PaidAt = DateTime.Now;
+    p.ResponseCode = "00";
+    p.BankCode = string.IsNullOrWhiteSpace(dto?.BankCode) ? (p.BankCode ?? "VCB") : dto!.BankCode!.Trim();
+    p.VnpTransactionNo = string.IsNullOrWhiteSpace(dto?.BankTxnNo) ? $"GW-{DateTime.Now:HHmmssfff}" : dto!.BankTxnNo!.Trim();
+    await db.SaveChangesAsync();
+    await tx.CommitAsync();
+
+    return Results.Ok(new { p.Id, p.TxnRef, status = p.Status.ToString(), p.PaidAt, p.VnpTransactionNo, msg = "Đã xác nhận thanh toán thành công." });
+});
+
+app.MapPost("/api/spa/payments/{id:long}/refund", async (long id, RefundPayDto? dto, AppDbContext db, ITenantContext tc) =>
+{
+    using var tx = await db.Database.BeginTransactionAsync();
+    var p = await db.Payments.FirstOrDefaultAsync(x => x.Id == id && x.OrgId == tc.OrgId);
+    if (p is null) return Results.NotFound(new { error = $"Không tìm thấy giao dịch #{id}." });
+    if (p.Status != PayStatus.Paid)
+        return Results.BadRequest(new { error = $"Chỉ hoàn tiền được giao dịch Đã thanh toán (hiện tại: {p.Status})." });
+
+    p.Status = PayStatus.Refunded;
+    p.RefundedAt = DateTime.Now;
+    p.RefundReason = string.IsNullOrWhiteSpace(dto?.Reason) ? "Hoàn tiền theo yêu cầu khách hàng" : dto!.Reason!.Trim();
+    await db.SaveChangesAsync();
+    await tx.CommitAsync();
+
+    return Results.Ok(new { p.Id, p.TxnRef, status = p.Status.ToString(), p.RefundedAt, p.RefundReason, msg = "Đã hoàn tiền giao dịch." });
+});
+
+app.MapPost("/api/spa/reconcile/batches/{id:long}/resolve/{detailId:long}", async (long id, long detailId, ResolveDto? dto, ReconcileService recService, ITenantContext tc) =>
+{
+    var (ok, msg, batch) = await recService.ResolveDiscrepancyAsync(id, detailId, tc.OrgId, dto?.Note);
+    if (!ok) return Results.BadRequest(new { error = msg });
+    return Results.Ok(new { ok, msg, batchStatus = batch!.Status.ToString(), batch.MatchedCount, batch.MismatchedCount, batch.UnmatchedCount, batch.MatchedAmount });
+});
+
+app.MapGet("/api/spa/settlement", async (AppDbContext db, ITenantContext tc) =>
+{
+    var payments = await db.Payments.Where(p => p.OrgId == tc.OrgId).OrderByDescending(p => p.CreatedAt).ToListAsync();
+    var grossPaid = payments.Where(p => p.Status == PayStatus.Paid || p.Status == PayStatus.Refunded).Sum(p => p.Amount);
+    var refundedAmount = payments.Where(p => p.Status == PayStatus.Refunded).Sum(p => p.Amount);
+    var netSettled = payments.Where(p => p.Status == PayStatus.Paid).Sum(p => p.Amount);
+    var pendingAmount = payments.Where(p => p.Status == PayStatus.Pending).Sum(p => p.Amount);
+
+    var byProvider = payments.GroupBy(p => p.Provider)
+        .Select(g => new
+        {
+            provider = g.Key,
+            count = g.Count(),
+            paidCount = g.Count(x => x.Status == PayStatus.Paid),
+            refundCount = g.Count(x => x.Status == PayStatus.Refunded),
+            netAmount = g.Where(x => x.Status == PayStatus.Paid).Sum(x => x.Amount)
+        }).ToList();
+
+    return Results.Ok(new
+    {
+        grossPaid,
+        refundedAmount,
+        netSettled,
+        pendingAmount,
+        totalCount = payments.Count,
+        paidCount = payments.Count(p => p.Status == PayStatus.Paid),
+        pendingCount = payments.Count(p => p.Status == PayStatus.Pending),
+        refundCount = payments.Count(p => p.Status == PayStatus.Refunded),
+        byProvider
+    });
+});
+
 app.Run();
 
 record CreatePayDto(long Amount, string? OrderId, string? OrderInfo, string? BankCode);
+record CreatePayReqDto(long Amount, string? OrderId, string? OrderInfo, string? Provider, string? BankCode);
+record ConfirmPayDto(string? BankCode, string? BankTxnNo);
+record RefundPayDto(string? Reason);
+record ResolveDto(string? Note);
 record RegisterOrgDto(string Name);
 record ImportPayDto(string? TxnRef, string? OrderId, long Amount, string? OrderInfo, string? BankCode, bool IsPaid, DateTime? CreatedAt);
 record CreateReconcileBatchDto(string? BatchCode, string? BankCode, string? AccountNo, DateTime? StatementDate, string? Note, List<BankStatementInputDto> Items);

@@ -9,7 +9,7 @@ public sealed class Org
     public DateTime CreatedAt { get; set; } = DateTime.Now;
 }
 
-public enum PayStatus { Pending = 0, Paid = 1, Failed = 2 }
+public enum PayStatus { Pending = 0, Paid = 1, Failed = 2, Refunded = 3 }
 
 public enum ReconcileStatus { Pending = 0, Completed = 1, Discrepant = 2 }
 
@@ -31,6 +31,8 @@ public sealed class PaymentIntent
     public string? VnpTransactionNo { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.Now;
     public DateTime? PaidAt { get; set; }
+    public DateTime? RefundedAt { get; set; }
+    public string? RefundReason { get; set; }
 }
 
 /// <summary>Đợt đối soát sao kê ngân hàng (Reconcile Batch) — tương ứng Bank_BankStatement trong BizHTC.</summary>

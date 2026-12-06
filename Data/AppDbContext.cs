@@ -18,6 +18,11 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> opt) : DbContext
 
         b.Entity<ReconcileBatch>().HasIndex(x => new { x.OrgId, x.BatchCode }).IsUnique();
         b.Entity<ReconcileBatch>().Property(x => x.Status).HasConversion<int>();
+        b.Entity<ReconcileBatch>()
+            .HasMany(x => x.Details)
+            .WithOne()
+            .HasForeignKey(d => d.BatchId)
+            .OnDelete(DeleteBehavior.Cascade);
 
         b.Entity<ReconcileDetail>().Property(x => x.MatchStatus).HasConversion<int>();
         b.Entity<ReconcileDetail>().HasIndex(x => x.BatchId);

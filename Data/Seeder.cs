@@ -8,9 +8,10 @@ public static class Seeder
     public static async Task SeedAsync(AppDbContext db)
     {
         await db.Database.EnsureCreatedAsync();
+        await MigrateAutoAsync(db);
         if (!await db.Orgs.AnyAsync(o => o.Id == TenantContext.DefaultOrgId))
         {
-            db.Orgs.Add(new Org { Id = TenantContext.DefaultOrgId, Name = "Demo Merchant", ApiKey = "demo-pay" });
+            db.Orgs.Add(new Org { Id = TenantContext.DefaultOrgId, Name = "Doanh nghiệp Chuẩn — Thanh toán", ApiKey = "demo-pay" });
             await db.SaveChangesAsync();
         }
 
@@ -62,7 +63,7 @@ public static class Seeder
                 var batch = new ReconcileBatch
                 {
                     OrgId = TenantContext.DefaultOrgId,
-                    BatchCode = "REC-DEMO-20250514-01",
+                    BatchCode = "REC-VCB-20250514-01",
                     BankCode = "VCB",
                     AccountNo = "0011004123456",
                     StatementDate = DateTime.Today,
@@ -131,6 +132,35 @@ public static class Seeder
                 );
                 await db.SaveChangesAsync();
             }
+        }
+    }
+
+    /// <summary>Bổ sung cột mới idempotent cho DB SQLite/Postgres cũ khi EnsureCreated() không tự ALTER TABLE.</summary>
+    private static async Task MigrateAutoAsync(AppDbContext db)
+    {
+        if (db.Database.IsNpgsql())
+        {
+            var sql = new[]
+            {
+                "ALTER TABLE \"Payments\" ADD COLUMN IF NOT EXISTS \"RefundedAt\" timestamp NULL",
+                "ALTER TABLE \"Payments\" ADD COLUMN IF NOT EXISTS \"RefundReason\" text NULL"
+            };
+            foreach (var s in sql)
+                try { await db.Database.ExecuteSqlRawAsync(s); } catch (Exception ex) { Serilog.Log.Warning("MigrateAutoAsync Postgres: {Msg}", ex.Message); }
+        }
+        else if (db.Database.IsSqlite())
+        {
+            var conn = db.Database.GetDbConnection();
+            if (conn.State != System.Data.ConnectionState.Open) await conn.OpenAsync();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = "PRAGMA table_info('Payments');";
+            var cols = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            using (var r = await cmd.ExecuteReaderAsync())
+                while (await r.ReadAsync()) cols.Add(r.GetString(1));
+            if (!cols.Contains("RefundedAt"))
+                await db.Database.ExecuteSqlRawAsync("ALTER TABLE Payments ADD COLUMN RefundedAt TEXT NULL");
+            if (!cols.Contains("RefundReason"))
+                await db.Database.ExecuteSqlRawAsync("ALTER TABLE Payments ADD COLUMN RefundReason TEXT NULL");
         }
     }
 }
