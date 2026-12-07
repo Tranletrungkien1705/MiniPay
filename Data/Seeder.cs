@@ -193,6 +193,81 @@ public static class Seeder
             );
             await db.SaveChangesAsync();
         }
+
+        await SeedRichEnterpriseDataAsync(db);
+    }
+
+    /// <summary>Backfill idempotent giao dịch VietQR, VNPay, MoMo, Chuyển khoản B2B &amp; COD Settlement TMĐT gắn mã đơn &amp; hóa đơn thực tế.</summary>
+    public static async Task SeedRichEnterpriseDataAsync(AppDbContext db)
+    {
+        var org = TenantContext.DefaultOrgId;
+        var now = DateTime.Now;
+
+        var extraPayments = new List<PaymentIntent>
+        {
+            new() { OrgId = org, TxnRef = "TXN-DS-202601", OrderId = "ORD-TT-261201", Amount = 2_890_000, OrderInfo = "VietQR đơn TikTok Shop #TT261201 — Đèn màn hình LED Pro (HĐ 1C26TAA-0101)", Status = PayStatus.Paid, Provider = "vietqr", BankCode = "VCB", VnpTransactionNo = "VQR-261201-01", CreatedAt = now.AddDays(-6), PaidAt = now.AddDays(-6).AddMinutes(2) },
+            new() { OrgId = org, TxnRef = "TXN-DS-202602", OrderId = "ORD-SP-261202", Amount = 1_450_000, OrderInfo = "VNPay đơn Shopee Mall #SP261202 — Hub USB-C 8-in-1 (HĐ 1C26TAA-0102)", Status = PayStatus.Paid, Provider = "vnpay", BankCode = "TCB", VnpTransactionNo = "VNP-261202-02", CreatedAt = now.AddDays(-5), PaidAt = now.AddDays(-5).AddMinutes(3) },
+            new() { OrgId = org, TxnRef = "TXN-DS-202603", OrderId = "ORD-B2B-261203", Amount = 92_500_000, OrderInfo = "Chuyển khoản B2B HĐ TechCorp — 500 Bộ Quà tặng (HĐ 1C26TAA-0103)", Status = PayStatus.Paid, Provider = "bank_transfer", BankCode = "BIDV", VnpTransactionNo = "BIDV-B2B-03", CreatedAt = now.AddDays(-4), PaidAt = now.AddDays(-4).AddMinutes(14) },
+            new() { OrgId = org, TxnRef = "TXN-DS-202604", OrderId = "ORD-GHTK-COD-09", Amount = 34_800_000, OrderInfo = "Đối soát giải ngân COD GHTK kỳ 09/12 — 185 đơn TMĐT (BK-GHTK-09)", Status = PayStatus.Paid, Provider = "cod_settlement", BankCode = "MB", VnpTransactionNo = "GHTK-STL-09", CreatedAt = now.AddDays(-3), PaidAt = now.AddDays(-3).AddMinutes(5) },
+            new() { OrgId = org, TxnRef = "TXN-DS-202605", OrderId = "ORD-MOMO-261205", Amount = 890_000, OrderInfo = "Ví MoMo đơn livestream #MM261205 — Giá đỡ màn hình (HĐ 1C26TAA-0105)", Status = PayStatus.Pending, Provider = "momo", BankCode = "MOMO", CreatedAt = now.AddDays(-2) },
+            new() { OrgId = org, TxnRef = "TXN-DS-202606", OrderId = "ORD-GHN-COD-12", Amount = 19_600_000, OrderInfo = "Chờ đối soát COD Giao Hàng Nhanh đợt 12 (BK-GHN-12)", Status = PayStatus.Pending, Provider = "cod_settlement", BankCode = "VPBank", CreatedAt = now.AddDays(-1) },
+            new() { OrgId = org, TxnRef = "TXN-DS-202607", OrderId = "ORD-TT-261207", Amount = 1_650_000, OrderInfo = "Hoàn tiền đơn TikTok #TT261207 — Khách hoàn hàng do đổi size", Status = PayStatus.Refunded, Provider = "vietqr", BankCode = "ACB", VnpTransactionNo = "VQR-261207-07", CreatedAt = now.AddDays(-2), PaidAt = now.AddDays(-2).AddMinutes(4), RefundedAt = now.AddHours(-10), RefundReason = "Khách hoàn COD trước khi xuất kho" },
+            new() { OrgId = org, TxnRef = "TXN-DS-202608", OrderId = "ORD-1688-NK08", Amount = 45_000_000, OrderInfo = "Chuyển khoản ủy thác NK lô LOT-CO-2026-01 — lỗi hạn mức ngày", Status = PayStatus.Failed, Provider = "bank_transfer", BankCode = "VCB", ResponseCode = "51", CreatedAt = now.AddHours(-12) }
+        };
+
+        var existingRefs = (await db.Payments
+            .Where(p => p.OrgId == org)
+            .Select(p => p.TxnRef)
+            .ToListAsync())
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        var added = false;
+        foreach (var p in extraPayments)
+        {
+            if (!existingRefs.Contains(p.TxnRef))
+            {
+                db.Payments.Add(p);
+                existingRefs.Add(p.TxnRef);
+                added = true;
+            }
+        }
+        if (added) await db.SaveChangesAsync();
+
+        if (!await db.ReconcileBatches.AnyAsync(b => b.OrgId == org && b.BatchCode == "REC-VIETQR-202612-04"))
+        {
+            var payByRef = (await db.Payments.Where(p => p.OrgId == org).ToListAsync())
+                .GroupBy(p => p.TxnRef, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+
+            var b4 = new ReconcileBatch
+            {
+                OrgId = org,
+                BatchCode = "REC-VIETQR-202612-04",
+                BankCode = "MB",
+                AccountNo = "888866669999",
+                StatementDate = DateTime.Today,
+                Note = "Đối soát VietQR TMĐT & Giải ngân COD GHTK tháng 12/2026",
+                TotalRecords = 4,
+                MatchedCount = 3,
+                MismatchedCount = 0,
+                UnmatchedCount = 1,
+                TotalAmount = 132_140_000,
+                MatchedAmount = 130_190_000,
+                Status = ReconcileStatus.Discrepant,
+                CreatedAt = now.AddHours(-3),
+                CompletedAt = now.AddHours(-2)
+            };
+            db.ReconcileBatches.Add(b4);
+            await db.SaveChangesAsync();
+
+            db.ReconcileDetails.AddRange(
+                Detail(b4.Id, org, "VQR-261201-01", "TXN-DS-202601", 2_890_000, "102200334455", "888866669999", "VietQR TikTok ORD-TT-261201 TXN-DS-202601", MatchStatus.Matched, payByRef.GetValueOrDefault("TXN-DS-202601")?.Id, 2_890_000, "Khớp chuẩn VietQR và mã đơn.", now.AddHours(-2)),
+                Detail(b4.Id, org, "BIDV-B2B-03", "TXN-DS-202603", 92_500_000, "215100088990", "888866669999", "CK B2B TechCorp TXN-DS-202603", MatchStatus.Matched, payByRef.GetValueOrDefault("TXN-DS-202603")?.Id, 92_500_000, "Khớp chuẩn giao dịch B2B.", now.AddHours(-2)),
+                Detail(b4.Id, org, "GHTK-STL-09", "TXN-DS-202604", 34_800_000, "190331122001", "888866669999", "GHTK giai ngan COD ky 09 TXN-DS-202604", MatchStatus.Matched, payByRef.GetValueOrDefault("TXN-DS-202604")?.Id, 34_800_000, "Khớp bảng kê COD GHTK.", now.AddHours(-2)),
+                Detail(b4.Id, org, "MB-COD-9901", "TXN-GHN-EXTRA", 1_950_000, "034100778899", "888866669999", "Tien thu ho don ngoai ky", MatchStatus.NotFound, null, null, "Chưa có PaymentIntent tương ứng.", null)
+            );
+            await db.SaveChangesAsync();
+        }
     }
 
     private static ReconcileDetail Detail(long batchId, Guid org, string bankTxnNo, string txnRef, long amount, string sender, string receiver, string remark, MatchStatus status, long? payId, long? sysAmount, string reason, DateTime? matchedAt)
