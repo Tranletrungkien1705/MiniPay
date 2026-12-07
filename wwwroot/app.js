@@ -169,6 +169,44 @@
 
   async function apiPost(url, body) { return apiReq(url, { method: 'POST', body: body || {} }); }
 
+  async function downloadBinary(url, fallbackFilename, openPreview) {
+    const headers = { 'X-Api-Key': localStorage.getItem(APIKEY_KEY) || DEFAULT_APIKEY };
+    if (accessToken) headers['Authorization'] = 'Bearer ' + accessToken;
+    const res = await fetch(url, { method: 'GET', credentials: 'include', headers });
+    if (res.status === 401) {
+      accessToken = '';
+      sessionStorage.removeItem(TOKEN_KEY);
+      currentSession = null;
+      updateAuthUI();
+      openLoginModal('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');
+      throw new Error('Phiên làm việc chưa xác thực.');
+    }
+    if (!res.ok) throw new Error('Không thể xuất tệp (HTTP ' + res.status + ').');
+
+    const blob = await res.blob();
+    const disp = res.headers.get('Content-Disposition') || '';
+    const m = /filename\*?=(?:UTF-8'')?["']?([^"';\n]+)["']?/i.exec(disp);
+    const filename = m ? decodeURIComponent(m[1]) : fallbackFilename;
+    const blobUrl = URL.createObjectURL(blob);
+
+    if (openPreview) {
+      const win = window.open(blobUrl, '_blank');
+      if (!win) {
+        const a = document.createElement('a');
+        a.href = blobUrl;
+        a.download = filename;
+        a.click();
+      }
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
+    } else {
+      const a = document.createElement('a');
+      a.href = blobUrl;
+      a.download = filename;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 10000);
+    }
+  }
+
   async function loadAll() {
     const [summary, settlement, payments, batches] = await Promise.all([
       apiGet('/api/reconcile/summary'),
@@ -318,7 +356,7 @@
         </div>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Mã giao dịch</th><th>Mã đơn</th><th>Nội dung</th><th>Kênh</th><th>Ngân hàng</th><th class="right">Số tiền</th><th>Thời gian</th><th>Trạng thái</th></tr></thead>
+            <thead><tr><th>Mã giao dịch</th><th>Mã đơn</th><th>Nội dung</th><th>Kênh</th><th>Ngân hàng</th><th class="right">Số tiền</th><th>Thời gian</th><th>Trạng thái</th><th class="right">Biên lai</th></tr></thead>
             <tbody id="payTbody">
               ${paymentRowsHtml(state.payments)}
             </tbody>
@@ -337,7 +375,7 @@
   }
 
   function paymentRowsHtml(rows) {
-    if (!rows.length) return '<tr><td colspan="8" class="muted center" style="padding:24px;">Chưa có giao dịch phù hợp.</td></tr>';
+    if (!rows.length) return '<tr><td colspan="9" class="muted center" style="padding:24px;">Chưa có giao dịch phù hợp.</td></tr>';
     return rows.map(p => `
       <tr class="clickable" data-pay-id="${p.id}">
         <td class="mono" style="font-weight:700;color:var(--brand);">${esc(p.txnRef)}</td>
@@ -348,6 +386,7 @@
         <td class="right tnum" style="font-weight:700;">${fmtMoney(p.amount)}</td>
         <td class="muted">${fmtDate(p.createdAt)}</td>
         <td>${payBadge(p.status)}</td>
+        <td class="right"><button type="button" class="btn ghost xs" data-receipt-id="${p.id}">In Biên lai (.pdf)</button></td>
       </tr>
     `).join('');
   }
@@ -459,6 +498,15 @@
   }
 
   function bindRowClicks(root) {
+    root.querySelectorAll('button[data-receipt-id]').forEach(btn => {
+      btn.onclick = async (ev) => {
+        ev.stopPropagation();
+        const pid = btn.getAttribute('data-receipt-id');
+        try {
+          await downloadBinary(`/api/v1/export/payments/${pid}/receipt.pdf`, `minipay-bien-lai-${pid}.pdf`, true);
+        } catch (e) { flash(e.message, false); }
+      };
+    });
     root.querySelectorAll('tr[data-pay-id]').forEach(tr => {
       tr.onclick = () => openPaymentDrawer(Number(tr.getAttribute('data-pay-id')));
     });
@@ -509,6 +557,7 @@
     `;
 
     let foot = `<span class="muted">Tạo lúc: ${fmtDate(p.createdAt)}</span><div class="row">`;
+    foot += `<button type="button" class="btn ghost sm" id="btnPrintReceipt">In Biên lai (.pdf)</button>`;
     if (p.status === 'Pending') {
       foot += `<button type="button" class="btn success sm" id="btnConfirmPay">Xác nhận đã thu (IPN)</button>`;
     } else if (p.status === 'Paid') {
@@ -517,6 +566,13 @@
     foot += `</div>`;
 
     openDrawer(`Giao dịch ${p.txnRef}`, `Đơn hàng ${p.orderId} · ${p.provider.toUpperCase()}`, body, foot);
+
+    const btnReceipt = document.getElementById('btnPrintReceipt');
+    if (btnReceipt) btnReceipt.onclick = async () => {
+      try {
+        await downloadBinary(`/api/v1/export/payments/${p.id}/receipt.pdf`, `minipay-bien-lai-${p.txnRef}.pdf`, true);
+      } catch (e) { flash(e.message, false); }
+    };
 
     const btnConfirm = document.getElementById('btnConfirmPay');
     if (btnConfirm) btnConfirm.onclick = async () => {
@@ -719,6 +775,17 @@
     document.getElementById('vcSidebar').classList.toggle('collapsed', state.collapsed);
   };
   document.getElementById('sidebarSearch').oninput = (e) => { state.subFilter = e.target.value; renderSidebar(); };
+  document.getElementById('btnExportXlsx').onclick = async () => {
+    try {
+      await downloadBinary('/api/v1/export/payments.xlsx', 'minipay-giao-dich-doi-soat.xlsx', false);
+      flash('Đã xuất báo cáo Excel (.xlsx) thành công.');
+    } catch (e) { flash(e.message, false); }
+  };
+  document.getElementById('btnExportPdf').onclick = async () => {
+    try {
+      await downloadBinary('/api/v1/export/payments.pdf', 'minipay-bao-cao-thanh-toan.pdf', true);
+    } catch (e) { flash(e.message, false); }
+  };
   document.getElementById('btnQuickNewPay').onclick = openNewPayModal;
   document.getElementById('btnQuickNewBatch').onclick = openNewBatchModal;
   document.getElementById('btnCmdOpen').onclick = openCmd;

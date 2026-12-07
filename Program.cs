@@ -9,8 +9,10 @@ using Microsoft.IdentityModel.Tokens;
 using MiniPay.Data;
 using MiniPay.Models;
 using MiniPay.Services;
+using QuestPDF.Infrastructure;
 using Serilog;
 
+QuestPDF.Settings.License = LicenseType.Community;
 JwtSecurityTokenHandler.DefaultMapInboundClaims = false;   // giữ claim gốc từ MiniSSO
 AppContext.SetSwitch("Npgsql.EnableLegacyTimestampBehavior", true);
 FleetObs.ConfigureLogger("minipay");
@@ -32,6 +34,7 @@ builder.Services.AddHttpClient("MiniSso", c => { c.Timeout = TimeSpan.FromSecond
 builder.Services.AddSingleton<VnPayService>();
 builder.Services.AddSingleton<MomoService>();
 builder.Services.AddScoped<ReconcileService>();
+builder.Services.AddSingleton<ExportService>();
 
 // SSO chung: tin token MiniSSO (OIDC RS256).
 var ssoAuthority = Environment.GetEnvironmentVariable("SSO_AUTHORITY") ?? "https://minisso.onrender.com";
@@ -711,6 +714,38 @@ app.MapGet("/api/spa/settlement", async (AppDbContext db, ITenantContext tc) =>
         refundCount = payments.Count(p => p.Status == PayStatus.Refunded),
         byProvider
     });
+}).RequireAuthorization();
+
+// ===== Xuất Excel (.xlsx) & PDF (.pdf) =====
+
+app.MapGet("/api/v1/export/payments.xlsx", async (AppDbContext db, ITenantContext tc, ExportService exp, string? status, string? provider) =>
+{
+    var bytes = await exp.BuildPaymentsExcelAsync(db, tc.OrgId, status, provider);
+    return Results.File(
+        bytes,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        $"minipay-giao-dich-doi-soat-{DateTime.Now:yyyyMMdd}.xlsx");
+}).RequireAuthorization();
+
+app.MapGet("/api/v1/export/payments.pdf", async (AppDbContext db, ITenantContext tc, ExportService exp, string? status, string? provider) =>
+{
+    var bytes = await exp.BuildPaymentsPdfAsync(db, tc.OrgId, status, provider);
+    return Results.File(
+        bytes,
+        "application/pdf",
+        $"minipay-bao-cao-thanh-toan-{DateTime.Now:yyyyMMdd}.pdf");
+}).RequireAuthorization();
+
+app.MapGet("/api/v1/export/payments/{id:long}/receipt.pdf", async (long id, AppDbContext db, ITenantContext tc, ExportService exp) =>
+{
+    var bytes = await exp.BuildReceiptPdfAsync(db, tc.OrgId, id);
+    if (bytes is null)
+        return Results.NotFound(new { error = $"Không tìm thấy giao dịch #{id}." });
+
+    return Results.File(
+        bytes,
+        "application/pdf",
+        $"minipay-bien-lai-{id}.pdf");
 }).RequireAuthorization();
 
 app.Run();
