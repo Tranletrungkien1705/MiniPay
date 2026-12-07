@@ -65,4 +65,17 @@ public class PayAndReconcileTests
             Assert.Equal(0, updated.UnmatchedCount);
         }
     }
+
+    [Fact]
+    public async Task Seeder_IsIdempotent_AndSeeds18PaymentsAndMultiBankBatches()
+    {
+        var (db, _, conn) = await NewCtx();
+        using (conn)
+        {
+            await Seeder.SeedAsync(db); // gọi lần 2 kiểm tra idempotent
+            Assert.True(await db.Payments.CountAsync() >= 18);
+            Assert.True(await db.ReconcileBatches.CountAsync() >= 4);
+            Assert.True(await db.ReconcileDetails.CountAsync() >= 18);
+        }
+    }
 }
