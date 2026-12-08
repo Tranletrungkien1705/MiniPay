@@ -11,6 +11,7 @@ export default defineConfig({
     }
   },
   build: {
+    sourcemap: false,
     outDir: '../wwwroot',
     emptyOutDir: true
   }
