@@ -28,7 +28,9 @@ export const NAV_ITEMS: NavItem[] = [
   { to: '/chargebacks', label: 'Khiếu nại (Chargebacks)', group: 'ops', groupTitle: 'Vận hành Thanh toán', icon: '🛡️', exportXlsx: '/api/v1/chargebacks/export.xlsx', exportPdf: '/api/v1/chargebacks/export.pdf' },
 
   { to: '/reconcile', label: 'Đối soát Sao kê NH', group: 'reconcile', groupTitle: 'Đối soát & Quyết toán', icon: '🏦', exportXlsx: '/api/v1/reconcile/batches/export.xlsx', exportPdf: '/api/v1/reconcile/batches/export.pdf' },
-  { to: '/settlements', label: 'Quyết toán T+N & Chi hộ', group: 'reconcile', groupTitle: 'Đối soát & Quyết toán', icon: '💰', exportXlsx: '/api/v1/settlements/export.xlsx', exportPdf: '/api/v1/settlements/export.pdf' },
+  { to: '/settlements', label: 'Quyết toán, Split & Escrow', group: 'reconcile', groupTitle: 'Đối soát & Quyết toán', icon: '💰', exportXlsx: '/api/v1/settlements/export.xlsx', exportPdf: '/api/v1/settlements/export.pdf' },
+  { to: '/fee-audit', label: 'Kiểm toán Phí Ngân hàng', group: 'reconcile', groupTitle: 'Đối soát & Quyết toán', icon: '🔍', exportXlsx: '/api/v1/fee-audit/export.xlsx', exportPdf: '/api/v1/fee-audit/export.pdf' },
+  { to: '/webhooks', label: 'Webhook Simulator & Retry', group: 'ops', groupTitle: 'Vận hành Thanh toán', icon: '🔔', exportXlsx: '/api/v1/webhooks/outbound/export.xlsx', exportPdf: '/api/v1/webhooks/outbound/export.pdf' },
 
   { to: '/masters/merchants', label: 'Merchants & KYB', group: 'masters', groupTitle: 'Danh mục Master Data', icon: '🏢', exportXlsx: '/api/v1/masters/merchants/export.xlsx', exportPdf: '/api/v1/masters/merchants/export.pdf' },
   { to: '/masters/bank-accounts', label: 'Tài khoản Ngân hàng', group: 'masters', groupTitle: 'Danh mục Master Data', icon: '🏛️', exportXlsx: '/api/v1/masters/bank-accounts/export.xlsx', exportPdf: '/api/v1/masters/bank-accounts/export.pdf' },
@@ -62,6 +64,7 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
   const location = useLocation();
   const navigate = useNavigate();
   const [collapsed, setCollapsed] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [sidebarFilter, setSidebarFilter] = useState('');
   const [cmdOpen, setCmdOpen] = useState(false);
   const [cmdQuery, setCmdQuery] = useState('');
@@ -156,18 +159,28 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
   return (
     <div className="vc-shell">
       <header className="vc-topbar">
-        <Link to="/" className="vc-brand">
-          <div className="vc-brand-mark" aria-hidden="true">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
-              <rect x="2" y="5" width="20" height="14" rx="2" />
-              <line x1="2" y1="10" x2="22" y2="10" />
-            </svg>
-          </div>
-          <div>
-            <div className="vc-brand-name">MiniPay</div>
-            <div className="vc-brand-sub">Cổng Thanh Toán &amp; Đối Soát</div>
-          </div>
-        </Link>
+        <div className="row" style={{ gap: 8, flexWrap: 'nowrap' }}>
+          <button
+            type="button"
+            className="vc-mobile-toggle"
+            onClick={() => setMobileNavOpen((v) => !v)}
+            aria-label="Mở menu"
+          >
+            ☰
+          </button>
+          <Link to="/" className="vc-brand">
+            <div className="vc-brand-mark" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+                <rect x="2" y="5" width="20" height="14" rx="2" />
+                <line x1="2" y1="10" x2="22" y2="10" />
+              </svg>
+            </div>
+            <div>
+              <div className="vc-brand-name">MiniPay</div>
+              <div className="vc-brand-sub">Cổng Thanh Toán &amp; Đối Soát</div>
+            </div>
+          </Link>
+        </div>
 
         <nav className="vc-top-tabs" aria-label="Phân hệ chính">
           <NavLink to="/" end className={({ isActive }) => `vc-top-tab ${isActive ? 'active' : ''}`}>
@@ -186,7 +199,13 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
             Đối soát NH
           </NavLink>
           <NavLink to="/settlements" className={({ isActive }) => `vc-top-tab ${isActive ? 'active' : ''}`}>
-            Quyết toán T+N
+            Quyết toán &amp; Escrow
+          </NavLink>
+          <NavLink to="/fee-audit" className={({ isActive }) => `vc-top-tab ${isActive ? 'active' : ''}`}>
+            Kiểm toán Phí
+          </NavLink>
+          <NavLink to="/webhooks" className={({ isActive }) => `vc-top-tab ${isActive ? 'active' : ''}`}>
+            Webhooks
           </NavLink>
           <NavLink to="/bi-reports" className={({ isActive }) => `vc-top-tab ${isActive ? 'active' : ''}`}>
             Báo cáo BI
@@ -222,16 +241,22 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
       </header>
 
       <div className="vc-body">
-        <aside className={`vc-sidebar ${collapsed ? 'collapsed' : ''}`}>
+        {mobileNavOpen && (
+          <div className="mobile-nav-backdrop" onClick={() => setMobileNavOpen(false)} />
+        )}
+        <aside className={`vc-sidebar ${collapsed ? 'collapsed' : ''} ${mobileNavOpen ? 'mobile-open' : ''}`}>
           <div className="vc-sidebar-head">
             <span className="vc-sidebar-title">Điều hướng nghiệp vụ</span>
             <button
               type="button"
               className="vc-collapse-btn"
-              onClick={() => setCollapsed((c) => !c)}
+              onClick={() => {
+                if (window.innerWidth <= 1024) setMobileNavOpen(false);
+                else setCollapsed((c) => !c);
+              }}
               aria-label="Thu gọn menu"
             >
-              ☰
+              ✕
             </button>
           </div>
           <div className="vc-sidebar-search">
@@ -254,6 +279,7 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
                       key={item.to}
                       to={item.to}
                       end={item.to === '/'}
+                      onClick={() => setMobileNavOpen(false)}
                       className={({ isActive }) => `vc-sublink ${isActive ? 'active' : ''}`}
                     >
                       <span aria-hidden="true">{item.icon}</span>

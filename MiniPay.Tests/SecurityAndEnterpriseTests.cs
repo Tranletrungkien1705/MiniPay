@@ -243,4 +243,89 @@ public class SecurityAndEnterpriseTests
             if (File.Exists(dbFile)) File.Delete(dbFile);
         }
     }
+
+    [Fact]
+    public async Task Wave23_SplitPayout_EscrowReserve_WebhookRetry_FeeAudit_And_EvidencePack_Work()
+    {
+        var dbFile = Path.Combine(Path.GetTempPath(), $"minipay_w23_{Guid.NewGuid():N}.db");
+        try
+        {
+            await using var factory = CreateFactory(dbFile, withAuth: true);
+            using var client = factory.CreateClient();
+
+            // 1. Split Payouts
+            var splitResp = await client.PostAsJsonAsync("/api/v1/split-payouts/calculate-and-disburse", new
+            {
+                ruleCode = "SPL-DROPSHIP-85",
+                grossAmount = 10_000_000,
+                sourceRefType = "PaymentIntent",
+                sourceRefCode = "TXN-SPLIT-TEST",
+                executeNow = true
+            });
+            Assert.Equal(HttpStatusCode.OK, splitResp.StatusCode);
+            var splitJson = await splitResp.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("Disbursed", splitJson.GetProperty("item").GetProperty("status").GetString());
+            Assert.Equal(8_500_000, splitJson.GetProperty("item").GetProperty("primaryMerchantAmount").GetInt64());
+            Assert.Equal(1_350_000, splitJson.GetProperty("item").GetProperty("partnerShareAmount").GetInt64());
+            Assert.Equal(150_000, splitJson.GetProperty("item").GetProperty("platformFeeAmount").GetInt64());
+
+            var splitPdf = await client.GetByteArrayAsync("/api/v1/split-payouts/export.pdf");
+            Assert.StartsWith("%PDF-", Encoding.ASCII.GetString(splitPdf, 0, 8));
+
+            // 2. Escrow & Rolling Reserve Release + Statement Reconcile
+            var escRes = await client.GetFromJsonAsync<JsonElement>("/api/v1/escrow/reserves?page=1&pageSize=15");
+            var escrowAsset = escRes.GetProperty("summary").GetProperty("escrowAsset").GetInt64();
+            var recStmt = await client.PostAsJsonAsync("/api/v1/escrow/reconcile-statement", new { actualBankClosingBalance = escrowAsset });
+            Assert.Equal(HttpStatusCode.OK, recStmt.StatusCode);
+            Assert.True((await recStmt.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("compliant").GetBoolean());
+
+            var relMatured = await client.PostAsync("/api/v1/escrow/reserves/release-matured", null);
+            Assert.Equal(HttpStatusCode.OK, relMatured.StatusCode);
+            Assert.True((await relMatured.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("releasedCount").GetInt32() >= 1);
+
+            // 3. Webhook Simulator & Retry
+            var simWh = await client.PostAsJsonAsync("/api/v1/webhooks/simulate", new
+            {
+                eventType = "payment.paid",
+                refId = "TXN-WH-TEST",
+                targetUrl = "https://merchant.demo.vn/hooks",
+                amount = 2_500_000,
+                simulateHttpStatus = 504
+            });
+            Assert.Equal(HttpStatusCode.OK, simWh.StatusCode);
+            var whLog = (await simWh.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("log");
+            var whId = whLog.GetProperty("id").GetInt64();
+            Assert.Equal("Retrying", whLog.GetProperty("status").GetString());
+            Assert.StartsWith("sha256=", whLog.GetProperty("signature").GetString() ?? "");
+
+            var retryWh = await client.PostAsJsonAsync($"/api/v1/webhooks/outbound/{whId}/retry", new { forceFail = false });
+            Assert.Equal(HttpStatusCode.OK, retryWh.StatusCode);
+            Assert.Equal("Delivered", (await retryWh.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("log").GetProperty("status").GetString());
+
+            // 4. Automated Bank Fee Audit
+            var runAudit = await client.PostAsync("/api/v1/fee-audit/run", null);
+            Assert.Equal(HttpStatusCode.OK, runAudit.StatusCode);
+            var auditXlsx = await client.GetByteArrayAsync("/api/v1/fee-audit/export.xlsx");
+            Assert.Equal((byte)'P', auditXlsx[0]);
+            Assert.Equal((byte)'K', auditXlsx[1]);
+
+            // 5. Chargeback Evidence Pack PDF
+            var cbList = await client.GetFromJsonAsync<JsonElement>("/api/v1/chargebacks?page=1&pageSize=15");
+            var cbId = cbList.GetProperty("items")[0].GetProperty("id").GetInt64();
+            var addEv = await client.PostAsJsonAsync($"/api/v1/chargebacks/{cbId}/evidences", new
+            {
+                documentType = "DeliveryPOD",
+                fileName = "POD_Signed_Test.pdf",
+                summary = "Khách hàng ký nhận"
+            });
+            Assert.Equal(HttpStatusCode.OK, addEv.StatusCode);
+            var evPackPdf = await client.GetByteArrayAsync($"/api/v1/chargebacks/{cbId}/evidence-pack.pdf");
+            Assert.StartsWith("%PDF-", Encoding.ASCII.GetString(evPackPdf, 0, 8));
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            if (File.Exists(dbFile)) File.Delete(dbFile);
+        }
+    }
 }

@@ -17,6 +17,8 @@ export const ReconcilePage: React.FC<ReconcilePageProps> = ({
   const [batches, setBatches] = useState<any[]>([]);
   const [bankFilter, setBankFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(15);
   const [selectedBatch, setSelectedBatch] = useState<any>(null);
   const [uploadOpen, setUploadOpen] = useState(false);
   const [bankCode, setBankCode] = useState('VCB');
@@ -121,6 +123,11 @@ export const ReconcilePage: React.FC<ReconcilePageProps> = ({
     }
   };
 
+  const totalCount = batches.length;
+  const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const pagedBatches = batches.slice((safePage - 1) * pageSize, safePage * pageSize);
+
   return (
     <>
       <div className="card">
@@ -179,7 +186,7 @@ export const ReconcilePage: React.FC<ReconcilePageProps> = ({
               </tr>
             </thead>
             <tbody>
-              {batches.map((b) => {
+              {pagedBatches.map((b) => {
                 const st = statusBadgeInfo(b.status);
                 return (
                   <tr key={b.id} onClick={() => openBatch(b.id)} style={{ cursor: 'pointer' }}>
@@ -200,6 +207,25 @@ export const ReconcilePage: React.FC<ReconcilePageProps> = ({
               })}
             </tbody>
           </table>
+        </div>
+        <div className="pagination-bar">
+          <div>
+            Trang <strong>{safePage}</strong> / <strong>{totalPages}</strong> · Tổng <strong>{totalCount}</strong> bản ghi
+          </div>
+          <div className="row">
+            <label style={{ fontSize: 12 }}>Hiển thị:</label>
+            <select
+              className="select"
+              value={pageSize}
+              onChange={(e) => { setPageSize(Number(e.target.value)); setPage(1); }}
+            >
+              <option value={15}>15 dòng/trang</option>
+              <option value={25}>25 dòng/trang</option>
+              <option value={50}>50 dòng/trang</option>
+            </select>
+            <button type="button" className="btn gray sm" disabled={safePage <= 1} onClick={() => setPage((p) => p - 1)}>← Trước</button>
+            <button type="button" className="btn gray sm" disabled={safePage >= totalPages} onClick={() => setPage((p) => p + 1)}>Sau →</button>
+          </div>
         </div>
       </div>
 

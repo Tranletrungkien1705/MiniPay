@@ -482,6 +482,81 @@ public static class Seeder
             await VietQrService.PostLedgerAsync(db, orgId, LedgerBucket.PlatformFeeRevenue, "Credit", 1_435_005, "FeeRevenue", "INIT-05", "Doanh thu phí dịch vụ MDR + VAT của cổng thanh toán");
             await db.SaveChangesAsync();
         }
+
+        // 15. Wave 2-3: Split Payout Rules & Marketplace Disbursements
+        if (!await db.SplitPayoutRules.AnyAsync())
+        {
+            db.SplitPayoutRules.AddRange(
+                new SplitPayoutRule { OrgId = orgId, RuleCode = "SPL-DROPSHIP-85", RuleName = "Sàn TMĐT Dropship (85% Merchant / 13.5% NCC / 1.5% Phí)", ChannelFilter = "VIETQR", PlatformFeePct = 1.5m, PrimaryMerchantPct = 85.0m, PartnerCode = "NCC-KHO-HN", PartnerName = "Tổng kho Gia dụng & Công nghệ VN", PartnerBankCode = "TCB", PartnerBankBin = "970407", PartnerAccountNo = "19036677889901", PartnerAccountName = "TONG KHO GIA DUNG CONG NGHE VN", PartnerSharePct = 13.5m, AutoExecuteOnSettlement = true },
+                new SplitPayoutRule { OrgId = orgId, RuleCode = "SPL-SHOWROOM-90", RuleName = "Hợp tác Bảo hiểm / Phụ kiện Showroom (90% / 8% / 2%)", ChannelFilter = "VNPAY", PlatformFeePct = 2.0m, PrimaryMerchantPct = 90.0m, PartnerCode = "INS-BAOVIET", PartnerName = "Đối tác Bảo hiểm Ô tô Liên kết", PartnerBankCode = "BIDV", PartnerBankBin = "970418", PartnerAccountNo = "21510004455667", PartnerAccountName = "BAO HIEM LIEN KET AUTO VN", PartnerSharePct = 8.0m, AutoExecuteOnSettlement = true },
+                new SplitPayoutRule { OrgId = orgId, RuleCode = "SPL-AFFILIATE-78", RuleName = "Livestream TikTok KOC Affiliate (78% / 20% KOC / 2% Phí)", ChannelFilter = "MOMO", PlatformFeePct = 2.0m, PrimaryMerchantPct = 78.0m, PartnerCode = "KOC-MCN-01", PartnerName = "MCN Partner TikTok Shop Official", PartnerBankCode = "MB", PartnerBankBin = "970422", PartnerAccountNo = "8888123456789", PartnerAccountName = "MCN TIKTOK OFFICIAL VN", PartnerSharePct = 20.0m, AutoExecuteOnSettlement = false }
+            );
+            await db.SaveChangesAsync();
+        }
+
+        if (!await db.SplitDisbursements.AnyAsync())
+        {
+            db.SplitDisbursements.AddRange(
+                new SplitDisbursement { OrgId = orgId, SplitBatchCode = "SPB-20261206-01", RuleCode = "SPL-DROPSHIP-85", SourceRefType = "SettlementBatch", SourceRefCode = "STL-20261206-001", GrossAmount = 92_500_000, PlatformFeeAmount = 1_387_500, PrimaryMerchantAmount = 78_625_000, PartnerShareAmount = 12_487_500, PartnerName = "Tổng kho Gia dụng & Công nghệ VN", Status = "Disbursed", CreatedBy = "accountant@minipay.vn", CreatedAt = now.AddDays(-2), DisbursedAt = now.AddDays(-2).AddMinutes(10) },
+                new SplitDisbursement { OrgId = orgId, SplitBatchCode = "SPB-20261207-02", RuleCode = "SPL-SHOWROOM-90", SourceRefType = "PaymentIntent", SourceRefCode = "TXN-HYD-202603", GrossAmount = 16_900_000, PlatformFeeAmount = 338_000, PrimaryMerchantAmount = 15_210_000, PartnerShareAmount = 1_352_000, PartnerName = "Đối tác Bảo hiểm Ô tô Liên kết", Status = "Disbursed", CreatedBy = "accountant@minipay.vn", CreatedAt = now.AddDays(-1), DisbursedAt = now.AddDays(-1).AddMinutes(5) },
+                new SplitDisbursement { OrgId = orgId, SplitBatchCode = "SPB-20261208-03", RuleCode = "SPL-AFFILIATE-78", SourceRefType = "PaymentIntent", SourceRefCode = "TXN-DS-202601", GrossAmount = 2_890_000, PlatformFeeAmount = 57_800, PrimaryMerchantAmount = 2_254_200, PartnerShareAmount = 578_000, PartnerName = "MCN Partner TikTok Shop Official", Status = "Calculated", CreatedBy = "operator@minipay.vn", CreatedAt = now.AddHours(-3) }
+            );
+            await db.SaveChangesAsync();
+        }
+
+        // 16. Rolling Reserve Holds
+        if (!await db.RollingReserveHolds.AnyAsync())
+        {
+            db.RollingReserveHolds.AddRange(
+                new RollingReserveHold { OrgId = orgId, HoldCode = "RES-202611-001", SettlementBatchCode = "STL-20261105-000", HoldAmount = 1_850_000, ReservePercent = 2.0m, HoldDays = 30, ReleaseDueAt = now.AddDays(-2), Status = "Matured", CreatedAt = now.AddDays(-32) },
+                new RollingReserveHold { OrgId = orgId, HoldCode = "RES-202612-001", SettlementBatchCode = "STL-20261206-001", HoldAmount = 2_947_000, ReservePercent = 2.0m, HoldDays = 30, ReleaseDueAt = now.AddDays(26), Status = "Held", CreatedAt = now.AddDays(-4) },
+                new RollingReserveHold { OrgId = orgId, HoldCode = "RES-202610-009", SettlementBatchCode = "STL-20261015-001", HoldAmount = 1_420_000, ReservePercent = 2.0m, HoldDays = 30, ReleaseDueAt = now.AddDays(-20), Status = "Released", ReleasedAt = now.AddDays(-19), ReleasedBy = "approver@minipay.vn", JournalBatchId = "JRN-RES-1015", CreatedAt = now.AddDays(-50) }
+            );
+            await db.SaveChangesAsync();
+        }
+
+        // 17. Outbound Webhook Delivery Logs
+        if (!await db.OutboundWebhookLogs.AnyAsync())
+        {
+            db.OutboundWebhookLogs.AddRange(
+                new OutboundWebhookLog { OrgId = orgId, EventCode = "WH-20261208-001", EventType = "payment.paid", RefId = "TXN-HYD-202601", TargetUrl = "https://minishowroom.onrender.com/api/webhooks/pay", PayloadJson = "{\"event\":\"payment.paid\",\"txnRef\":\"TXN-HYD-202601\",\"amount\":4850000,\"status\":\"Paid\"}", Signature = "sha256=9f4a21c8e70422b18d3e81c92a4f50d9f1b2c3d4e5f60718293a4b5c6d7e8f90", AttemptCount = 1, MaxAttempts = 5, Status = "Delivered", HttpStatusCode = 200, LatencyMs = 42, ResponseBody = "{\"received\":true}", CreatedAt = now.AddHours(-12), LastAttemptAt = now.AddHours(-12) },
+                new OutboundWebhookLog { OrgId = orgId, EventCode = "WH-20261208-002", EventType = "payout.succeeded", RefId = "PO-20261206-001", TargetUrl = "https://dropshipopsvn.onrender.com/api/webhooks/pay", PayloadJson = "{\"event\":\"payout.succeeded\",\"payoutCode\":\"PO-20261206-001\",\"amount\":143509305}", Signature = "sha256=4b882a7c12d9e0f44123abcd5678ef901234abcd5678ef901234abcd5678ef90", AttemptCount = 3, MaxAttempts = 5, Status = "Retrying", HttpStatusCode = 504, LatencyMs = 5012, ResponseBody = "Gateway Timeout (504)", NextRetryAt = now.AddMinutes(10), CreatedAt = now.AddHours(-2), LastAttemptAt = now.AddMinutes(-5) },
+                new OutboundWebhookLog { OrgId = orgId, EventCode = "WH-20261208-003", EventType = "refund.completed", RefId = "RF-202612-002", TargetUrl = "https://merchant.demo.vn/webhooks/minipay", PayloadJson = "{\"event\":\"refund.completed\",\"refundCode\":\"RF-202612-002\",\"amount\":5600000}", Signature = "sha256=7c11e39a00bb44112233445566778899aabbccddeeff00112233445566778899", AttemptCount = 2, MaxAttempts = 5, Status = "Failed", HttpStatusCode = 500, LatencyMs = 310, ResponseBody = "{\"error\":\"downstream db busy\"}", NextRetryAt = now.AddMinutes(2), CreatedAt = now.AddHours(-4), LastAttemptAt = now.AddMinutes(-18) },
+                new OutboundWebhookLog { OrgId = orgId, EventCode = "WH-20261208-004", EventType = "chargeback.opened", RefId = "CB-202612-001", TargetUrl = "https://merchant.demo.vn/webhooks/minipay", PayloadJson = "{\"event\":\"chargeback.opened\",\"caseCode\":\"CB-202612-001\",\"disputeAmount\":30000000}", Signature = "sha256=1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f809", AttemptCount = 1, MaxAttempts = 5, Status = "Delivered", HttpStatusCode = 200, LatencyMs = 65, ResponseBody = "{\"ok\":true}", CreatedAt = now.AddDays(-1), LastAttemptAt = now.AddDays(-1) }
+            );
+            await db.SaveChangesAsync();
+        }
+
+        // 18. Bank Fee Audit Items & Chargeback Evidences
+        if (!await db.BankFeeAuditItems.AnyAsync())
+        {
+            db.BankFeeAuditItems.AddRange(
+                new BankFeeAuditItem { OrgId = orgId, AuditCode = "AUD-FEE-001", PaymentTxnRef = "TXN-HYD-202601", BankCode = "VCB", ChannelCode = "VNPAY", TxAmount = 4_850_000, ExpectedFeeVnd = 57_425, ExpectedCogsVnd = 39_600, ActualChargedFeeVnd = 57_425, VarianceVnd = 0, AuditStatus = "Matched", Note = "Phí thu hộ VNPay khớp biểu phí FEE-VNP-STD-2026", AuditedAt = now.AddDays(-1) },
+                new BankFeeAuditItem { OrgId = orgId, AuditCode = "AUD-FEE-002", PaymentTxnRef = "TXN-HYD-202602", BankCode = "TCB", ChannelCode = "VIETQR", TxAmount = 48_500_000, ExpectedFeeVnd = 22_000, ExpectedCogsVnd = 12_500, ActualChargedFeeVnd = 48_500, VarianceVnd = 26_500, AuditStatus = "Overcharged", Note = "Cảnh báo: Techcombank tính vượt trần 22,000đ gói FEE-VQR-STD-2026 (+26,500đ)", AuditedAt = now.AddHours(-12) },
+                new BankFeeAuditItem { OrgId = orgId, AuditCode = "AUD-FEE-003", PaymentTxnRef = "TXN-DS-202603", BankCode = "BIDV", ChannelCode = "BANK_TRANSFER", TxAmount = 92_500_000, ExpectedFeeVnd = 5_500, ExpectedCogsVnd = 2_200, ActualChargedFeeVnd = 11_000, VarianceVnd = 5_500, AuditStatus = "Overcharged", Note = "Phí chuyển khoản B2B tính gấp đôi mức cố định 5,500đ", AuditedAt = now.AddHours(-6) },
+                new BankFeeAuditItem { OrgId = orgId, AuditCode = "AUD-FEE-004", PaymentTxnRef = "TXN-DS-202601", BankCode = "VCB", ChannelCode = "VIETQR", TxAmount = 2_890_000, ExpectedFeeVnd = 16_995, ExpectedCogsVnd = 7_725, ActualChargedFeeVnd = 16_995, VarianceVnd = 0, AuditStatus = "Matched", Note = "Phí VietQR EMVCo khớp 100%", AuditedAt = now.AddHours(-4) }
+            );
+            await db.SaveChangesAsync();
+        }
+
+        if (!await db.ChargebackEvidences.AnyAsync())
+        {
+            var cbList = await db.ChargebackCases.OrderBy(c => c.Id).ToListAsync();
+            if (cbList.Count > 0)
+            {
+                db.ChargebackEvidences.AddRange(
+                    new ChargebackEvidence { OrgId = orgId, ChargebackCaseId = cbList[0].Id, EvidenceCode = "EVD-202612-001", DocumentType = "Contract", FileName = "HopDongDatCoc_Palisade_ORD2007.pdf", Summary = "Hợp đồng đặt cọc xe Palisade có chữ ký tươi khách hàng & dấu Showroom", UploadedBy = "risk@minipay.vn", UploadedAt = now.AddHours(-18) },
+                    new ChargebackEvidence { OrgId = orgId, ChargebackCaseId = cbList[0].Id, EvidenceCode = "EVD-202612-002", DocumentType = "InvoiceTT78", FileName = "HoaDonTT78_1C26TAA_0207.xml", Summary = "Hóa đơn điện tử TT78 2.1.0 đã cấp mã CQT khớp số tiền 30,000,000đ", UploadedBy = "accountant@minipay.vn", UploadedAt = now.AddHours(-12) }
+                );
+                if (cbList.Count > 1)
+                {
+                    db.ChargebackEvidences.Add(
+                        new ChargebackEvidence { OrgId = orgId, ChargebackCaseId = cbList[1].Id, EvidenceCode = "EVD-202612-003", DocumentType = "DeliveryPOD", FileName = "BienBanBanGiao_Elantra_ORD2012.pdf", Summary = "Biên bản bàn giao kèm xác thực OTP thành công", UploadedBy = "risk@minipay.vn", UploadedAt = now.AddDays(-3) }
+                    );
+                }
+                await db.SaveChangesAsync();
+            }
+        }
     }
 
     private static ReconcileDetail Detail(long batchId, Guid org, string bankTxnNo, string txnRef, long amount, string sender, string receiver, string remark, MatchStatus status, long? payId, long? sysAmount, string reason, DateTime? matchedAt)
@@ -832,17 +907,144 @@ public static class Seeder
                     "Detail" text NOT NULL,
                     "CreatedAt" timestamp NOT NULL
                 )
+                """,
+                """
+                CREATE TABLE IF NOT EXISTS "SplitPayoutRules" (
+                    "Id" bigserial PRIMARY KEY,
+                    "OrgId" uuid NOT NULL,
+                    "RuleCode" text NOT NULL,
+                    "RuleName" text NOT NULL,
+                    "ChannelFilter" text NOT NULL,
+                    "PlatformFeePct" numeric NOT NULL,
+                    "PrimaryMerchantPct" numeric NOT NULL,
+                    "PartnerCode" text NOT NULL,
+                    "PartnerName" text NOT NULL,
+                    "PartnerBankCode" text NOT NULL,
+                    "PartnerBankBin" text NOT NULL,
+                    "PartnerAccountNo" text NOT NULL,
+                    "PartnerAccountName" text NOT NULL,
+                    "PartnerSharePct" numeric NOT NULL,
+                    "AutoExecuteOnSettlement" boolean NOT NULL,
+                    "IsActive" boolean NOT NULL,
+                    "CreatedAt" timestamp NOT NULL
+                )
+                """,
+                """
+                CREATE TABLE IF NOT EXISTS "SplitDisbursements" (
+                    "Id" bigserial PRIMARY KEY,
+                    "OrgId" uuid NOT NULL,
+                    "SplitBatchCode" text NOT NULL,
+                    "RuleCode" text NOT NULL,
+                    "SourceRefType" text NOT NULL,
+                    "SourceRefCode" text NOT NULL,
+                    "GrossAmount" bigint NOT NULL,
+                    "PlatformFeeAmount" bigint NOT NULL,
+                    "PrimaryMerchantAmount" bigint NOT NULL,
+                    "PartnerShareAmount" bigint NOT NULL,
+                    "PartnerName" text NOT NULL,
+                    "PrimaryPayoutOrderId" bigint NULL,
+                    "PartnerPayoutOrderId" bigint NULL,
+                    "Status" text NOT NULL,
+                    "CreatedBy" text NOT NULL,
+                    "CreatedAt" timestamp NOT NULL,
+                    "DisbursedAt" timestamp NULL
+                )
+                """,
+                """
+                CREATE TABLE IF NOT EXISTS "RollingReserveHolds" (
+                    "Id" bigserial PRIMARY KEY,
+                    "OrgId" uuid NOT NULL,
+                    "HoldCode" text NOT NULL,
+                    "SettlementBatchCode" text NOT NULL,
+                    "HoldAmount" bigint NOT NULL,
+                    "ReservePercent" numeric NOT NULL,
+                    "HoldDays" integer NOT NULL,
+                    "ReleaseDueAt" timestamp NOT NULL,
+                    "Status" text NOT NULL,
+                    "ReleasedAt" timestamp NULL,
+                    "ReleasedBy" text NULL,
+                    "JournalBatchId" text NULL,
+                    "CreatedAt" timestamp NOT NULL
+                )
+                """,
+                """
+                CREATE TABLE IF NOT EXISTS "OutboundWebhookLogs" (
+                    "Id" bigserial PRIMARY KEY,
+                    "OrgId" uuid NOT NULL,
+                    "EventCode" text NOT NULL,
+                    "EventType" text NOT NULL,
+                    "RefId" text NOT NULL,
+                    "TargetUrl" text NOT NULL,
+                    "PayloadJson" text NOT NULL,
+                    "Signature" text NOT NULL,
+                    "AttemptCount" integer NOT NULL,
+                    "MaxAttempts" integer NOT NULL,
+                    "Status" text NOT NULL,
+                    "HttpStatusCode" integer NOT NULL,
+                    "LatencyMs" integer NOT NULL,
+                    "ResponseBody" text NOT NULL,
+                    "NextRetryAt" timestamp NULL,
+                    "CreatedAt" timestamp NOT NULL,
+                    "LastAttemptAt" timestamp NULL
+                )
+                """,
+                """
+                CREATE TABLE IF NOT EXISTS "BankFeeAuditItems" (
+                    "Id" bigserial PRIMARY KEY,
+                    "OrgId" uuid NOT NULL,
+                    "AuditCode" text NOT NULL,
+                    "PaymentTxnRef" text NOT NULL,
+                    "BankCode" text NOT NULL,
+                    "ChannelCode" text NOT NULL,
+                    "TxAmount" bigint NOT NULL,
+                    "ExpectedFeeVnd" bigint NOT NULL,
+                    "ExpectedCogsVnd" bigint NOT NULL,
+                    "ActualChargedFeeVnd" bigint NOT NULL,
+                    "VarianceVnd" bigint NOT NULL,
+                    "AuditStatus" text NOT NULL,
+                    "Note" text NOT NULL,
+                    "AuditedAt" timestamp NOT NULL
+                )
+                """,
+                """
+                CREATE TABLE IF NOT EXISTS "ChargebackEvidences" (
+                    "Id" bigserial PRIMARY KEY,
+                    "OrgId" uuid NOT NULL,
+                    "ChargebackCaseId" bigint NOT NULL,
+                    "EvidenceCode" text NOT NULL,
+                    "DocumentType" text NOT NULL,
+                    "FileName" text NOT NULL,
+                    "Summary" text NOT NULL,
+                    "UploadedBy" text NOT NULL,
+                    "UploadedAt" timestamp NOT NULL
+                )
                 """
             };
-            foreach (var s in sql)
+            var conn = db.Database.GetDbConnection();
+            var weOpened = conn.State != System.Data.ConnectionState.Open;
+            if (weOpened) await conn.OpenAsync();
+            try
             {
-                try { await db.Database.ExecuteSqlRawAsync(s); }
-                catch (Exception ex) { Serilog.Log.Warning("MigrateAutoAsync Postgres: {Msg}", ex.Message); }
+                foreach (var s in sql)
+                {
+                    try
+                    {
+                        await using var cmd = conn.CreateCommand();
+                        cmd.CommandText = s;
+                        await cmd.ExecuteNonQueryAsync();
+                    }
+                    catch (Exception ex) { Serilog.Log.Warning("MigrateAutoAsync Postgres: {Msg}", ex.Message); }
+                }
+            }
+            finally
+            {
+                if (weOpened && conn.State == System.Data.ConnectionState.Open)
+                    await conn.CloseAsync();
             }
         }
         else if (db.Database.IsSqlite())
         {
-            // EnsureCreated creates all tables on fresh SQLite; for pre-existing SQLite files add missing columns
+            // EnsureCreated creates all tables on fresh SQLite; for pre-existing SQLite files add missing columns & tables
             await EnsureSqliteColumnsAsync(db, "Payments", new Dictionary<string, string>
             {
                 ["RefundedAt"] = "TEXT NULL",
@@ -861,6 +1063,37 @@ public static class Seeder
                 ["ReconciledBatchId"] = "INTEGER NULL",
                 ["SettlementBatchId"] = "INTEGER NULL"
             });
+            await EnsureSqliteWave23TablesAsync(db);
+        }
+    }
+
+    private static async Task EnsureSqliteWave23TablesAsync(AppDbContext db)
+    {
+        var conn = db.Database.GetDbConnection();
+        var weOpened = conn.State != System.Data.ConnectionState.Open;
+        if (weOpened) await conn.OpenAsync();
+        try
+        {
+            string[] ddl =
+            [
+                """CREATE TABLE IF NOT EXISTS "SplitPayoutRules" ("Id" INTEGER PRIMARY KEY AUTOINCREMENT, "OrgId" TEXT NOT NULL, "RuleCode" TEXT NOT NULL, "RuleName" TEXT NOT NULL, "ChannelFilter" TEXT NOT NULL, "PlatformFeePct" TEXT NOT NULL, "PrimaryMerchantPct" TEXT NOT NULL, "PartnerCode" TEXT NOT NULL, "PartnerName" TEXT NOT NULL, "PartnerBankCode" TEXT NOT NULL, "PartnerBankBin" TEXT NOT NULL, "PartnerAccountNo" TEXT NOT NULL, "PartnerAccountName" TEXT NOT NULL, "PartnerSharePct" TEXT NOT NULL, "AutoExecuteOnSettlement" INTEGER NOT NULL, "IsActive" INTEGER NOT NULL, "CreatedAt" TEXT NOT NULL);""",
+                """CREATE TABLE IF NOT EXISTS "SplitDisbursements" ("Id" INTEGER PRIMARY KEY AUTOINCREMENT, "OrgId" TEXT NOT NULL, "SplitBatchCode" TEXT NOT NULL, "RuleCode" TEXT NOT NULL, "SourceRefType" TEXT NOT NULL, "SourceRefCode" TEXT NOT NULL, "GrossAmount" INTEGER NOT NULL, "PlatformFeeAmount" INTEGER NOT NULL, "PrimaryMerchantAmount" INTEGER NOT NULL, "PartnerShareAmount" INTEGER NOT NULL, "PartnerName" TEXT NOT NULL, "PrimaryPayoutOrderId" INTEGER NULL, "PartnerPayoutOrderId" INTEGER NULL, "Status" TEXT NOT NULL, "CreatedBy" TEXT NOT NULL, "CreatedAt" TEXT NOT NULL, "DisbursedAt" TEXT NULL);""",
+                """CREATE TABLE IF NOT EXISTS "RollingReserveHolds" ("Id" INTEGER PRIMARY KEY AUTOINCREMENT, "OrgId" TEXT NOT NULL, "HoldCode" TEXT NOT NULL, "SettlementBatchCode" TEXT NOT NULL, "HoldAmount" INTEGER NOT NULL, "ReservePercent" TEXT NOT NULL, "HoldDays" INTEGER NOT NULL, "ReleaseDueAt" TEXT NOT NULL, "Status" TEXT NOT NULL, "ReleasedAt" TEXT NULL, "ReleasedBy" TEXT NULL, "JournalBatchId" TEXT NULL, "CreatedAt" TEXT NOT NULL);""",
+                """CREATE TABLE IF NOT EXISTS "OutboundWebhookLogs" ("Id" INTEGER PRIMARY KEY AUTOINCREMENT, "OrgId" TEXT NOT NULL, "EventCode" TEXT NOT NULL, "EventType" TEXT NOT NULL, "RefId" TEXT NOT NULL, "TargetUrl" TEXT NOT NULL, "PayloadJson" TEXT NOT NULL, "Signature" TEXT NOT NULL, "AttemptCount" INTEGER NOT NULL, "MaxAttempts" INTEGER NOT NULL, "Status" TEXT NOT NULL, "HttpStatusCode" INTEGER NOT NULL, "LatencyMs" INTEGER NOT NULL, "ResponseBody" TEXT NOT NULL, "NextRetryAt" TEXT NULL, "CreatedAt" TEXT NOT NULL, "LastAttemptAt" TEXT NULL);""",
+                """CREATE TABLE IF NOT EXISTS "BankFeeAuditItems" ("Id" INTEGER PRIMARY KEY AUTOINCREMENT, "OrgId" TEXT NOT NULL, "AuditCode" TEXT NOT NULL, "PaymentTxnRef" TEXT NOT NULL, "BankCode" TEXT NOT NULL, "ChannelCode" TEXT NOT NULL, "TxAmount" INTEGER NOT NULL, "ExpectedFeeVnd" INTEGER NOT NULL, "ExpectedCogsVnd" INTEGER NOT NULL, "ActualChargedFeeVnd" INTEGER NOT NULL, "VarianceVnd" INTEGER NOT NULL, "AuditStatus" TEXT NOT NULL, "Note" TEXT NOT NULL, "AuditedAt" TEXT NOT NULL);""",
+                """CREATE TABLE IF NOT EXISTS "ChargebackEvidences" ("Id" INTEGER PRIMARY KEY AUTOINCREMENT, "OrgId" TEXT NOT NULL, "ChargebackCaseId" INTEGER NOT NULL, "EvidenceCode" TEXT NOT NULL, "DocumentType" TEXT NOT NULL, "FileName" TEXT NOT NULL, "Summary" TEXT NOT NULL, "UploadedBy" TEXT NOT NULL, "UploadedAt" TEXT NOT NULL);"""
+            ];
+            foreach (var s in ddl)
+            {
+                await using var cmd = conn.CreateCommand();
+                cmd.CommandText = s;
+                await cmd.ExecuteNonQueryAsync();
+            }
+        }
+        finally
+        {
+            if (weOpened && conn.State == System.Data.ConnectionState.Open)
+                await conn.CloseAsync();
         }
     }
 

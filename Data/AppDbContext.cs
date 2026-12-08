@@ -25,6 +25,12 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> opt) : DbContext
     public DbSet<SettlementBatch> SettlementBatches => Set<SettlementBatch>();
     public DbSet<PayoutOrder> PayoutOrders => Set<PayoutOrder>();
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
+    public DbSet<SplitPayoutRule> SplitPayoutRules => Set<SplitPayoutRule>();
+    public DbSet<SplitDisbursement> SplitDisbursements => Set<SplitDisbursement>();
+    public DbSet<RollingReserveHold> RollingReserveHolds => Set<RollingReserveHold>();
+    public DbSet<OutboundWebhookLog> OutboundWebhookLogs => Set<OutboundWebhookLog>();
+    public DbSet<BankFeeAuditItem> BankFeeAuditItems => Set<BankFeeAuditItem>();
+    public DbSet<ChargebackEvidence> ChargebackEvidences => Set<ChargebackEvidence>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -71,5 +77,12 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> opt) : DbContext
 
         b.Entity<PayoutOrder>().HasIndex(x => x.PayoutCode).IsUnique();
         b.Entity<PayoutOrder>().Property(x => x.Status).HasConversion<int>();
+
+        b.Entity<SplitPayoutRule>().HasIndex(x => x.RuleCode).IsUnique();
+        b.Entity<SplitDisbursement>().HasIndex(x => x.SplitBatchCode).IsUnique();
+        b.Entity<RollingReserveHold>().HasIndex(x => x.HoldCode).IsUnique();
+        b.Entity<OutboundWebhookLog>().HasIndex(x => x.EventCode).IsUnique();
+        b.Entity<BankFeeAuditItem>().HasIndex(x => x.AuditCode).IsUnique();
+        b.Entity<ChargebackEvidence>().HasIndex(x => x.EvidenceCode).IsUnique();
     }
 }

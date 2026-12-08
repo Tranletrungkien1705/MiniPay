@@ -706,9 +706,10 @@ app.MapGet("/api/v1/export/payments/{id:long}/receipt.pdf", async (long id, AppD
         $"minipay-bien-lai-{id}.pdf");
 }).RequireAuthorization();
 
-// Enterprise Flows, 8 Master Data Screens, BI Reports
+// Enterprise Flows, 8 Master Data Screens, BI Reports & Wave 2-3 Modules
 app.MapEnterpriseFlowEndpoints();
 app.MapMasterAndBiEndpoints();
+app.MapWave23Endpoints();
 
 // React BrowserRouter SPA Fallback
 app.MapFallbackToFile("index.html");

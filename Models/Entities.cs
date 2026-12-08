@@ -450,3 +450,120 @@ public sealed class AuditLog
     public string Detail { get; set; } = "";
     public DateTime CreatedAt { get; set; } = DateTime.Now;
 }
+
+/// <summary>Quy tắc chia tiền Marketplace đa bên (Platform / Merchant chính / Đối tác phụ).</summary>
+public sealed class SplitPayoutRule
+{
+    public long Id { get; set; }
+    public Guid OrgId { get; set; }
+    public string RuleCode { get; set; } = "";
+    public string RuleName { get; set; } = "";
+    public string ChannelFilter { get; set; } = "ALL";
+    public decimal PlatformFeePct { get; set; } = 1.5m;
+    public decimal PrimaryMerchantPct { get; set; } = 85.0m;
+    public string PartnerCode { get; set; } = "";
+    public string PartnerName { get; set; } = "";
+    public string PartnerBankCode { get; set; } = "TCB";
+    public string PartnerBankBin { get; set; } = "970407";
+    public string PartnerAccountNo { get; set; } = "";
+    public string PartnerAccountName { get; set; } = "";
+    public decimal PartnerSharePct { get; set; } = 13.5m;
+    public bool AutoExecuteOnSettlement { get; set; } = true;
+    public bool IsActive { get; set; } = true;
+    public DateTime CreatedAt { get; set; } = DateTime.Now;
+}
+
+/// <summary>Lệnh chia tiền & giải ngân đa bên Marketplace.</summary>
+public sealed class SplitDisbursement
+{
+    public long Id { get; set; }
+    public Guid OrgId { get; set; }
+    public string SplitBatchCode { get; set; } = "";
+    public string RuleCode { get; set; } = "";
+    public string SourceRefType { get; set; } = "SettlementBatch";
+    public string SourceRefCode { get; set; } = "";
+    public long GrossAmount { get; set; }
+    public long PlatformFeeAmount { get; set; }
+    public long PrimaryMerchantAmount { get; set; }
+    public long PartnerShareAmount { get; set; }
+    public string PartnerName { get; set; } = "";
+    public long? PrimaryPayoutOrderId { get; set; }
+    public long? PartnerPayoutOrderId { get; set; }
+    public string Status { get; set; } = "Disbursed"; // Calculated | Disbursed
+    public string CreatedBy { get; set; } = "system";
+    public DateTime CreatedAt { get; set; } = DateTime.Now;
+    public DateTime? DisbursedAt { get; set; }
+}
+
+/// <summary>Khoản ký quỹ dự phòng Rolling Reserve theo kỳ quyết toán & ngày đáo hạn giải tỏa.</summary>
+public sealed class RollingReserveHold
+{
+    public long Id { get; set; }
+    public Guid OrgId { get; set; }
+    public string HoldCode { get; set; } = "";
+    public string SettlementBatchCode { get; set; } = "";
+    public long HoldAmount { get; set; }
+    public decimal ReservePercent { get; set; } = 2.0m;
+    public int HoldDays { get; set; } = 30;
+    public DateTime ReleaseDueAt { get; set; } = DateTime.Now.AddDays(30);
+    public string Status { get; set; } = "Held"; // Held | Matured | Released
+    public DateTime? ReleasedAt { get; set; }
+    public string? ReleasedBy { get; set; }
+    public string? JournalBatchId { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.Now;
+}
+
+/// <summary>Nhật ký gửi Outbound Webhook ký HMAC-SHA256 & mô phỏng retry exponential backoff.</summary>
+public sealed class OutboundWebhookLog
+{
+    public long Id { get; set; }
+    public Guid OrgId { get; set; }
+    public string EventCode { get; set; } = "";
+    public string EventType { get; set; } = "payment.paid";
+    public string RefId { get; set; } = "";
+    public string TargetUrl { get; set; } = "";
+    public string PayloadJson { get; set; } = "{}";
+    public string Signature { get; set; } = "";
+    public int AttemptCount { get; set; } = 1;
+    public int MaxAttempts { get; set; } = 5;
+    public string Status { get; set; } = "Delivered"; // Delivered | Retrying | Failed | DeadLetter
+    public int HttpStatusCode { get; set; } = 200;
+    public int LatencyMs { get; set; } = 48;
+    public string ResponseBody { get; set; } = "{\"ok\":true}";
+    public DateTime? NextRetryAt { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.Now;
+    public DateTime? LastAttemptAt { get; set; }
+}
+
+/// <summary>Kiểm toán đối chiếu phí ngân hàng/cổng thực tế vs Biểu phí MDR chuẩn.</summary>
+public sealed class BankFeeAuditItem
+{
+    public long Id { get; set; }
+    public Guid OrgId { get; set; }
+    public string AuditCode { get; set; } = "";
+    public string PaymentTxnRef { get; set; } = "";
+    public string BankCode { get; set; } = "VCB";
+    public string ChannelCode { get; set; } = "VIETQR";
+    public long TxAmount { get; set; }
+    public long ExpectedFeeVnd { get; set; }
+    public long ExpectedCogsVnd { get; set; }
+    public long ActualChargedFeeVnd { get; set; }
+    public long VarianceVnd { get; set; }
+    public string AuditStatus { get; set; } = "Matched"; // Matched | Overcharged | Undercharged | Resolved
+    public string Note { get; set; } = "";
+    public DateTime AuditedAt { get; set; } = DateTime.Now;
+}
+
+/// <summary>Hồ sơ chứng từ kháng cáo Chargeback / Dispute Evidence Pack.</summary>
+public sealed class ChargebackEvidence
+{
+    public long Id { get; set; }
+    public Guid OrgId { get; set; }
+    public long ChargebackCaseId { get; set; }
+    public string EvidenceCode { get; set; } = "";
+    public string DocumentType { get; set; } = "InvoiceTT78"; // InvoiceTT78 | DeliveryPOD | CustomerChat | IpDeviceLog | Contract
+    public string FileName { get; set; } = "";
+    public string Summary { get; set; } = "";
+    public string UploadedBy { get; set; } = "operator@minipay.vn";
+    public DateTime UploadedAt { get; set; } = DateTime.Now;
+}

@@ -10,6 +10,8 @@ import { ChargebacksPage } from './pages/ChargebacksPage';
 import { ReconcilePage } from './pages/ReconcilePage';
 import { SettlementsPage } from './pages/SettlementsPage';
 import { MastersPage } from './pages/MastersPage';
+import { WebhooksPage } from './pages/WebhooksPage';
+import { FeeAuditPage } from './pages/FeeAuditPage';
 
 function AppRoutes() {
   const navigate = useNavigate();
@@ -92,6 +94,8 @@ function AppRoutes() {
           }
         />
         <Route path="/settlements" element={<SettlementsPage onFlash={onFlash} refreshTick={refreshTick} onChanged={bump} />} />
+        <Route path="/webhooks" element={<WebhooksPage onFlash={onFlash} refreshTick={refreshTick} />} />
+        <Route path="/fee-audit" element={<FeeAuditPage onFlash={onFlash} refreshTick={refreshTick} />} />
 
         <Route path="/masters/merchants" element={<MastersPage masterKey="merchants" onFlash={onFlash} />} />
         <Route path="/masters/bank-accounts" element={<MastersPage masterKey="bank-accounts" onFlash={onFlash} />} />

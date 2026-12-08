@@ -15,6 +15,35 @@ export const ChargebacksPage: React.FC<{ onFlash: (t: string, ok?: boolean) => v
   const [q, setQ] = useState('');
   const [status, setStatus] = useState('');
   const [loading, setLoading] = useState(false);
+  const [evidenceCase, setEvidenceCase] = useState<any>(null);
+  const [evidences, setEvidences] = useState<any[]>([]);
+  const [evForm, setEvForm] = useState({ documentType: 'InvoiceTT78', fileName: '', summary: '' });
+
+  const openEvidencePack = async (cb: any) => {
+    setEvidenceCase(cb);
+    try {
+      const res = await apiFetch<any>(`/api/v1/chargebacks/${cb.id}/evidences`);
+      setEvidences(res.items || []);
+    } catch (e: any) {
+      onFlash(e.message, false);
+    }
+  };
+
+  const addEvidence = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!evidenceCase) return;
+    try {
+      const res = await apiFetch<any>(`/api/v1/chargebacks/${evidenceCase.id}/evidences`, {
+        method: 'POST',
+        body: JSON.stringify(evForm),
+      });
+      onFlash(res.msg, true);
+      setEvForm({ documentType: 'InvoiceTT78', fileName: '', summary: '' });
+      await openEvidencePack(evidenceCase);
+    } catch (err: any) {
+      onFlash(err.message, false);
+    }
+  };
 
   const load = async () => {
     setLoading(true);
@@ -95,6 +124,7 @@ export const ChargebacksPage: React.FC<{ onFlash: (t: string, ok?: boolean) => v
       label: 'Xử lý Dispute',
       render: (r) => (
         <div className="row">
+          <button type="button" className="btn ghost xs" onClick={() => openEvidencePack(r)}>Evidence Pack</button>
           {(r.status === 'Opened' || r.status === 'EvidenceRequested') && (
             <button type="button" className="btn ghost xs" onClick={() => submitEvidence(r)}>Nộp chứng từ</button>
           )}
@@ -110,7 +140,8 @@ export const ChargebacksPage: React.FC<{ onFlash: (t: string, ok?: boolean) => v
   ];
 
   return (
-    <DataTablePaged
+    <>
+      <DataTablePaged
       title="Hàng đợi Khiếu nại & Tranh chấp (Chargeback / Dispute Queue)"
       columns={columns}
       items={items}
@@ -138,5 +169,75 @@ export const ChargebacksPage: React.FC<{ onFlash: (t: string, ok?: boolean) => v
         </select>
       }
     />
+    {evidenceCase && (
+      <div className="drawer-bg" onClick={() => setEvidenceCase(null)}>
+        <div className="drawer" onClick={(e) => e.stopPropagation()}>
+          <div className="drawer-head">
+            <div>
+              <h2>Bộ Chứng từ Kháng cáo — <span className="txn-code">{evidenceCase.caseCode}</span></h2>
+              <div className="muted">Mã tra soát: {evidenceCase.networkCaseRef} · Giá trị: {fmtMoney(evidenceCase.disputeAmount)}</div>
+            </div>
+            <button type="button" className="btn gray sm" onClick={() => setEvidenceCase(null)}>Đóng</button>
+          </div>
+          <div className="drawer-body">
+            <form onSubmit={addEvidence} className="form-grid" style={{ marginBottom: 16 }}>
+              <div className="field">
+                <label>Loại chứng từ</label>
+                <select className="select" value={evForm.documentType} onChange={(e) => setEvForm({ ...evForm, documentType: e.target.value })}>
+                  <option value="InvoiceTT78">Hóa đơn điện tử TT78</option>
+                  <option value="DeliveryPOD">Biên bản Giao nhận (POD)</option>
+                  <option value="Contract">Hợp đồng / Phiếu đặt cọc</option>
+                  <option value="IpDeviceLog">IP &amp; Device Fingerprint Log</option>
+                  <option value="CustomerChat">Lịch sử Xác nhận Khách hàng</option>
+                </select>
+              </div>
+              <div className="field">
+                <label>Tên tệp đính kèm *</label>
+                <input className="input" required placeholder="VD: VanDon_GHN_8891.pdf" value={evForm.fileName} onChange={(e) => setEvForm({ ...evForm, fileName: e.target.value })} />
+              </div>
+              <div className="field full">
+                <label>Tóm tắt nội dung chứng minh</label>
+                <input className="input" placeholder="Khách đã ký nhận hàng lúc..." value={evForm.summary} onChange={(e) => setEvForm({ ...evForm, summary: e.target.value })} />
+              </div>
+              <div className="field full">
+                <button type="submit" className="btn sm">+ Đính kèm Chứng từ vào Evidence Pack</button>
+              </div>
+            </form>
+            <div className="table-wrap">
+              <table className="tbl">
+                <thead>
+                  <tr><th>Mã</th><th>Loại</th><th>Tệp đính kèm</th><th>Nội dung</th><th>Ngày nộp</th></tr>
+                </thead>
+                <tbody>
+                  {evidences.map((ev) => (
+                    <tr key={ev.id}>
+                      <td><span className="txn-code">{ev.evidenceCode}</span></td>
+                      <td><span className="badge info">{ev.documentType}</span></td>
+                      <td className="mono">{ev.fileName}</td>
+                      <td>{ev.summary}</td>
+                      <td className="nowrap muted">{fmtDate(ev.uploadedAt)}</td>
+                    </tr>
+                  ))}
+                  {evidences.length === 0 && (
+                    <tr><td colSpan={5} className="muted" style={{ textAlign: 'center', padding: 16 }}>Chưa có chứng từ nào trong hồ sơ.</td></tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+          <div className="drawer-foot">
+            <button
+              type="button"
+              className="btn ghost sm"
+              onClick={() => downloadBinary(`/api/v1/chargebacks/${evidenceCase.id}/evidence-pack.pdf`, `evidence-pack-${evidenceCase.caseCode}.pdf`).catch((e) => onFlash(e.message, false))}
+            >
+              Tải Bộ Hồ sơ Evidence Pack (.pdf)
+            </button>
+            <button type="button" className="btn gray sm" onClick={() => setEvidenceCase(null)}>Đóng</button>
+          </div>
+        </div>
+      </div>
+    )}
+    </>
   );
 };
