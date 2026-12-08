@@ -11,6 +11,8 @@ using MiniPay.Endpoints;
 using MiniPay.Models;
 using MiniPay.Services;
 using Serilog;
+using VinaCore.Core;
+using VinaCore.Core.Copilot;
 
 ExportService.EnsureFontResolver();
 JwtSecurityTokenHandler.DefaultMapInboundClaims = false;   // giữ claim gốc từ MiniSSO
@@ -69,6 +71,39 @@ builder.Services.Configure<ForwardedHeadersOptions>(o =>
     o.KnownProxies.Clear();
 });
 builder.Services.AddFleetObs();
+builder.Services.AddVinaCorePlatform(opts =>
+{
+    opts.ConnectionString = ResolveConn(builder.Configuration);
+    opts.SystemCode = "MiniPay";
+    opts.Persona = new VinaCopilotPersona(
+        BotName: "PayOpsCopilot",
+        SystemCode: "MiniPay",
+        RoleTitle: "Thủ quỹ · Đối soát thanh toán · Kế toán · Admin",
+        WelcomeMessage: "Xin chào! Tôi là PayOpsCopilot — hỗ trợ tra cứu số dư Escrow, liệt kê dòng sao kê chưa khớp, tạo mã VietQR và chạy kiểm toán phí MDR (qua Thẻ Xác Nhận).",
+        SuggestedPrompts:
+        [
+            "Kiểm tra số dư Escrow và Rolling Reserve hiện tại",
+            "Liệt kê các dòng sao kê ngân hàng chưa khớp đối soát",
+            "Tạo mã VietQR 2.500.000đ cho đơn ORD-2026 ngân hàng VCB",
+            "Chạy kiểm toán phí ngân hàng MDR"
+        ],
+        SystemInstruction: "Luôn đối chiếu đúng tenant OrgId, kiểm tra quyền Thủ quỹ/Đối soát/Kế toán/Admin và dùng Thẻ Xác Nhận trước mọi thao tác ghi DB.");
+    opts.ResolveActor = http =>
+    {
+        var actor = VinaCopilotEndpoints.DefaultResolveActor(http, null);
+        var claimTenant = http.User.FindFirst("tenant")?.Value;
+        var resolvedTenant = Guid.TryParse(claimTenant, out var ctid) && ctid != Guid.Empty
+            ? ctid
+            : http.RequestServices.GetService<ITenantContext>()?.OrgId ?? TenantContext.DefaultOrgId;
+        return string.IsNullOrWhiteSpace(actor.TenantId)
+            ? actor with { TenantId = resolvedTenant.ToString() }
+            : actor;
+    };
+});
+builder.Services.AddSingleton<IVinaCopilotTool, CheckPaymentAndEscrowBalanceTool>();
+builder.Services.AddSingleton<IVinaCopilotTool, ListUnmatchedBankRecordsTool>();
+builder.Services.AddSingleton<IVinaCopilotTool, CreateVietQrPaymentDraftTool>();
+builder.Services.AddSingleton<IVinaCopilotTool, RunFeeAuditCheckTool>();
 
 var app = builder.Build();
 app.UseForwardedHeaders();
@@ -78,6 +113,7 @@ app.MapGet("/healthz", () => Results.Ok("ok")).AllowAnonymous();
 
 // Non-blocking background PostgreSQL seeding; SQLite synchronous (<50ms)
 var activeConn = ResolveConn(app.Configuration);
+app.Services.GetRequiredService<VinaCoreOptions>().ConnectionString = activeConn;
 Task seedTask = Task.CompletedTask;
 if (DbUtil.IsPostgres(activeConn))
 {
@@ -710,6 +746,7 @@ app.MapGet("/api/v1/export/payments/{id:long}/receipt.pdf", async (long id, AppD
 app.MapEnterpriseFlowEndpoints();
 app.MapMasterAndBiEndpoints();
 app.MapWave23Endpoints();
+app.UseVinaCorePlatform();
 
 // React BrowserRouter SPA Fallback
 app.MapFallbackToFile("index.html");

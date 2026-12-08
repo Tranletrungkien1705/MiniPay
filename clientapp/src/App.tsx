@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
-import { apiFetch } from './api/client';
+import { apiFetch, getAccessToken } from './api/client';
 import { LayoutShell, SessionInfo } from './components/LayoutShell';
+import { VinaCopilotDrawer } from './vinacore-ui';
 import { OverviewPage } from './pages/OverviewPage';
 import { BiReportsPage } from './pages/BiReportsPage';
 import { PaymentsPage } from './pages/PaymentsPage';
@@ -108,6 +109,20 @@ function AppRoutes() {
 
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
+      <VinaCopilotDrawer
+        key={session?.authenticated ? 'auth' : 'guest'}
+        botName="PayOpsCopilot"
+        roleLabel={session?.roles?.length ? session.roles.join(', ') : 'Thủ quỹ · Đối soát · Admin'}
+        authToken={getAccessToken() || null}
+        suggestedPrompts={[
+          'Kiểm tra số dư Escrow và Rolling Reserve hiện tại',
+          'Liệt kê các dòng sao kê ngân hàng chưa khớp đối soát',
+          'Tạo mã VietQR 2.500.000đ cho đơn ORD-2026 ngân hàng VCB',
+          'Chạy kiểm toán phí ngân hàng MDR',
+        ]}
+        welcomeMessage="Xin chào! Tôi là PayOpsCopilot — kiểm tra số dư Escrow, liệt kê dòng sao kê chưa khớp, tạo VietQR EMVCo và chạy kiểm toán phí MDR (luôn có Thẻ Xác Nhận trước khi ghi DB)."
+        onActionConfirmed={bump}
+      />
     </LayoutShell>
   );
 }

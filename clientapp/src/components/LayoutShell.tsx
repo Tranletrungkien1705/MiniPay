@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { apiFetch, downloadBinary, setAccessToken } from '../api/client';
+import { submitVinaConsent, VinaConsentCheckbox } from '../vinacore-ui';
 
 export interface SessionInfo {
   authenticated: boolean;
@@ -73,6 +74,16 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
   const [loginPassword, setLoginPassword] = useState('');
   const [loginErr, setLoginErr] = useState('');
   const [loginBusy, setLoginBusy] = useState(false);
+  const [consentTier1, setConsentTier1] = useState(true);
+  const [consentTier2, setConsentTier2] = useState(true);
+  const [consentAttempted, setConsentAttempted] = useState(false);
+  const [privacyOpen, setPrivacyOpen] = useState(false);
+  const [privFullName, setPrivFullName] = useState('');
+  const [privEmail, setPrivEmail] = useState('');
+  const [privTier1, setPrivTier1] = useState(false);
+  const [privTier2, setPrivTier2] = useState(false);
+  const [privAttempted, setPrivAttempted] = useState(false);
+  const [privBusy, setPrivBusy] = useState(false);
 
   const currentNav = useMemo(
     () => NAV_ITEMS.find((n) => (n.to === '/' ? location.pathname === '/' : location.pathname.startsWith(n.to))) || NAV_ITEMS[0],
@@ -107,6 +118,11 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
 
   const doLogin = async (e: React.FormEvent) => {
     e.preventDefault();
+    setConsentAttempted(true);
+    if (!consentTier1) {
+      setLoginErr('Vui lòng tích đồng ý Mức 1 theo NĐ 13/2023/NĐ-CP trước khi tiếp tục.');
+      return;
+    }
     setLoginErr('');
     setLoginBusy(true);
     try {
@@ -115,6 +131,13 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
         body: JSON.stringify({ email: loginEmail, password: loginPassword }),
       });
       if (resp.access_token) setAccessToken(resp.access_token);
+      submitVinaConsent('', {
+        email: loginEmail.trim(),
+        fullName: loginEmail.trim().split('@')[0] || 'MiniPay User',
+        systemCode: 'MiniPay',
+        consentProfileAndLogin: consentTier1,
+        consentPreferencesAndAiHistory: consentTier2,
+      }).catch(() => {});
       setLoginOpen(false);
       setLoginPassword('');
       await onSessionChange();
@@ -123,6 +146,38 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
       setLoginErr(err?.message || 'Đăng nhập thất bại.');
     } finally {
       setLoginBusy(false);
+    }
+  };
+
+  const openPrivacyModal = () => {
+    setPrivFullName(session?.name || '');
+    setPrivEmail(session?.email || '');
+    setPrivTier1(false);
+    setPrivTier2(false);
+    setPrivAttempted(false);
+    setPrivacyOpen(true);
+  };
+
+  const doSavePrivacy = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPrivAttempted(true);
+    if (!privTier1) return;
+    setPrivBusy(true);
+    try {
+      await submitVinaConsent('', {
+        email: privEmail.trim(),
+        fullName: privFullName.trim(),
+        role: session?.roles?.[0] || 'User',
+        systemCode: 'MiniPay',
+        consentProfileAndLogin: privTier1,
+        consentPreferencesAndAiHistory: privTier2,
+      });
+      onFlash('Đã lưu xác nhận đồng thuận dữ liệu cá nhân (NĐ 13/2023).', true);
+      setPrivacyOpen(false);
+    } catch (err: any) {
+      onFlash(err?.message || 'Không thể lưu đồng thuận.', false);
+    } finally {
+      setPrivBusy(false);
     }
   };
 
@@ -219,6 +274,9 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
           <button type="button" className="vc-top-btn" onClick={() => setCmdOpen(true)} title="Tìm nhanh (Ctrl+K)">
             <span>Tìm nhanh</span>
             <span className="vc-kbd">Ctrl+K</span>
+          </button>
+          <button type="button" className="vc-top-btn" onClick={openPrivacyModal} title="Đồng thuận Dữ liệu Cá nhân NĐ 13/2023">
+            NĐ 13/2023
           </button>
           <a className="vc-top-btn" href="https://minisso.onrender.com/portal" target="_blank" rel="noreferrer">
             Portal
@@ -398,7 +456,7 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
                     placeholder="admin@minisso.dev"
                   />
                 </div>
-                <div className="field">
+                <div className="field" style={{ marginBottom: 10 }}>
                   <label>Mật khẩu</label>
                   <input
                     type="password"
@@ -409,11 +467,72 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
                     placeholder="••••••••"
                   />
                 </div>
+                <VinaConsentCheckbox
+                  consentProfileAndLogin={consentTier1}
+                  consentPreferencesAndAiHistory={consentTier2}
+                  onChangeTier1={setConsentTier1}
+                  onChangeTier2={setConsentTier2}
+                  showError={consentAttempted}
+                  disabled={loginBusy}
+                />
               </div>
               <div className="modal-foot">
                 <button type="button" className="btn gray sm" onClick={() => setLoginOpen(false)}>Hủy</button>
-                <button type="submit" className="btn sm" disabled={loginBusy}>
+                <button type="submit" className="btn sm" disabled={loginBusy || !consentTier1}>
                   {loginBusy ? 'Đang xác thực...' : 'Đăng nhập'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {privacyOpen && (
+        <div className="modal-bg" onClick={() => setPrivacyOpen(false)}>
+          <div className="modal" style={{ width: 'min(540px, 95vw)' }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-head">
+              <h3>Đồng thuận Dữ liệu Cá nhân (NĐ 13/2023/NĐ-CP)</h3>
+              <button type="button" className="btn gray xs" onClick={() => setPrivacyOpen(false)}>Đóng</button>
+            </div>
+            <form onSubmit={doSavePrivacy}>
+              <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <div className="form-grid">
+                  <div className="field">
+                    <label>Họ và tên *</label>
+                    <input
+                      type="text"
+                      className="input"
+                      required
+                      value={privFullName}
+                      onChange={(e) => setPrivFullName(e.target.value)}
+                      placeholder="Nguyễn Minh Quân"
+                    />
+                  </div>
+                  <div className="field">
+                    <label>Email *</label>
+                    <input
+                      type="email"
+                      className="input"
+                      required
+                      value={privEmail}
+                      onChange={(e) => setPrivEmail(e.target.value)}
+                      placeholder="thuquy@minipay.vn"
+                    />
+                  </div>
+                </div>
+                <VinaConsentCheckbox
+                  consentProfileAndLogin={privTier1}
+                  consentPreferencesAndAiHistory={privTier2}
+                  onChangeTier1={setPrivTier1}
+                  onChangeTier2={setPrivTier2}
+                  showError={privAttempted}
+                  disabled={privBusy}
+                />
+              </div>
+              <div className="modal-foot">
+                <button type="button" className="btn gray sm" onClick={() => setPrivacyOpen(false)}>Đóng</button>
+                <button type="submit" className="btn sm" disabled={privBusy || !privTier1}>
+                  {privBusy ? 'Đang lưu...' : 'Xác nhận Đồng thuận'}
                 </button>
               </div>
             </form>
