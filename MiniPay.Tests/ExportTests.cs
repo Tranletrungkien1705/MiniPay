@@ -79,6 +79,7 @@ public class ExportTests
         }
         finally
         {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
             if (File.Exists(dbFile)) File.Delete(dbFile);
         }
     }
@@ -114,6 +115,7 @@ public class ExportTests
         }
         finally
         {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
             if (File.Exists(dbFile)) File.Delete(dbFile);
         }
     }
@@ -149,6 +151,7 @@ public class ExportTests
         }
         finally
         {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
             if (File.Exists(dbFile)) File.Delete(dbFile);
         }
     }

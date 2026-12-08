@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+using ClosedXML.Excel;
 using Microsoft.EntityFrameworkCore;
 using MiniPay.Data;
 using MiniPay.Models;
@@ -6,10 +8,8 @@ namespace MiniPay.Services;
 
 public sealed class ReconcileService(AppDbContext db)
 {
-    /// <summary>
-    /// Chạy đối soát cho một đợt sao kê ngân hàng (tương ứng OS_DMS_TCF_WA_Bank_BankStatementDtl_Get trong BizHTC).
-    /// So khớp từng dòng sao kê với PaymentIntent theo mã giao dịch và số tiền.
-    /// </summary>
+    private static readonly Regex TxnExtractRegex = new(@"(?:TXN|ORD)-[A-Z0-9-]+", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
     public async Task<ReconcileBatch> ExecuteReconcileAsync(
         Guid orgId,
         string batchCode,
@@ -17,9 +17,10 @@ public sealed class ReconcileService(AppDbContext db)
         string? accountNo,
         DateTime statementDate,
         List<BankStatementInputDto> statementItems,
-        string? note = null)
+        string? note = null,
+        string sourceType = "JSON",
+        string? fileName = null)
     {
-        // 1. Khởi tạo lô đối soát
         var batch = new ReconcileBatch
         {
             OrgId = orgId,
@@ -28,6 +29,8 @@ public sealed class ReconcileService(AppDbContext db)
             AccountNo = accountNo,
             StatementDate = statementDate,
             Note = note,
+            SourceType = sourceType,
+            FileName = fileName,
             TotalRecords = statementItems.Count,
             TotalAmount = statementItems.Sum(x => x.Amount),
             CreatedAt = DateTime.Now
@@ -36,7 +39,6 @@ public sealed class ReconcileService(AppDbContext db)
         db.ReconcileBatches.Add(batch);
         await db.SaveChangesAsync();
 
-        // 2. Tải các giao dịch của Org để đối soát nhanh trong bộ nhớ (hoặc query theo batch)
         var systemPayments = await db.Payments
             .Where(p => p.OrgId == orgId)
             .ToListAsync();
@@ -49,48 +51,34 @@ public sealed class ReconcileService(AppDbContext db)
             .GroupBy(p => p.OrderId, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
 
-        int matchedCount = 0;
-        int mismatchedCount = 0;
-        int unmatchedCount = 0;
+        int matchedCount = 0, mismatchedCount = 0, unmatchedCount = 0;
         long matchedAmount = 0;
-
         var details = new List<ReconcileDetail>();
 
         foreach (var item in statementItems)
         {
+            var extractedRef = item.TxnRef;
+            if (string.IsNullOrWhiteSpace(extractedRef) && !string.IsNullOrWhiteSpace(item.Remark))
+            {
+                var m = TxnExtractRegex.Match(item.Remark);
+                if (m.Success) extractedRef = m.Value.ToUpperInvariant();
+            }
+
             var detail = new ReconcileDetail
             {
                 BatchId = batch.Id,
                 OrgId = orgId,
                 BankTxnNo = item.BankTxnNo,
-                TxnRef = item.TxnRef,
+                TxnRef = extractedRef,
                 TxnTime = item.TxnTime ?? DateTime.Now,
                 Amount = item.Amount,
                 SenderAccount = item.SenderAccount,
                 ReceiverAccount = item.ReceiverAccount ?? accountNo,
-                Remark = item.Remark ?? ""
+                Remark = item.Remark ?? "",
+                Direction = string.IsNullOrWhiteSpace(item.Direction) ? "Credit" : item.Direction!
             };
 
-            // Tìm PaymentIntent tương ứng
-            PaymentIntent? matchedPayment = null;
-
-            // 1. Thử khớp theo TxnRef trực tiếp nếu có
-            if (!string.IsNullOrWhiteSpace(detail.TxnRef) && refLookup.TryGetValue(detail.TxnRef.Trim(), out var pByRef))
-            {
-                matchedPayment = pByRef;
-            }
-            // 2. Thử khớp theo OrderId
-            else if (!string.IsNullOrWhiteSpace(detail.TxnRef) && orderLookup.TryGetValue(detail.TxnRef.Trim(), out var pByOrd))
-            {
-                matchedPayment = pByOrd;
-            }
-            // 3. Quét tìm TxnRef hoặc OrderId trong RemarkNDCT (nội dung chuyển khoản) giống cơ chế BizHTC
-            if (matchedPayment == null && !string.IsNullOrWhiteSpace(detail.Remark))
-            {
-                matchedPayment = systemPayments.FirstOrDefault(p =>
-                    detail.Remark.Contains(p.TxnRef, StringComparison.OrdinalIgnoreCase) ||
-                    (!string.IsNullOrWhiteSpace(p.OrderId) && detail.Remark.Contains(p.OrderId, StringComparison.OrdinalIgnoreCase)));
-            }
+            PaymentIntent? matchedPayment = FindMatchingPayment(detail, systemPayments, refLookup, orderLookup);
 
             if (matchedPayment != null)
             {
@@ -99,24 +87,21 @@ public sealed class ReconcileService(AppDbContext db)
                 if (string.IsNullOrWhiteSpace(detail.TxnRef))
                     detail.TxnRef = matchedPayment.TxnRef;
 
-                if (detail.Amount == matchedPayment.Amount)
+                if (matchedPayment.IsReconciled && matchedPayment.ReconciledBatchId != batch.Id)
+                {
+                    detail.MatchStatus = MatchStatus.AmountMismatch;
+                    detail.DiscrepancyReason = $"Giao dịch {matchedPayment.TxnRef} đã được đối soát 1-1 ở lô #{matchedPayment.ReconciledBatchId} (trùng sao kê).";
+                    mismatchedCount++;
+                }
+                else if (detail.Amount == matchedPayment.Amount)
                 {
                     detail.MatchStatus = MatchStatus.Matched;
                     detail.DiscrepancyReason = "Khớp chuẩn mã giao dịch và số tiền.";
                     detail.MatchedAt = DateTime.Now;
-
                     matchedCount++;
                     matchedAmount += detail.Amount;
 
-                    // Nếu giao dịch hệ thống còn Pending, tự động xác nhận đã thanh toán qua đối soát
-                    if (matchedPayment.Status == PayStatus.Pending)
-                    {
-                        matchedPayment.Status = PayStatus.Paid;
-                        matchedPayment.PaidAt = detail.TxnTime;
-                        matchedPayment.ResponseCode = "00";
-                        matchedPayment.BankCode = bankCode;
-                        matchedPayment.VnpTransactionNo = detail.BankTxnNo;
-                    }
+                    await MarkPaymentMatchedAsync(matchedPayment, batch, detail);
                 }
                 else
                 {
@@ -137,8 +122,6 @@ public sealed class ReconcileService(AppDbContext db)
         }
 
         db.ReconcileDetails.AddRange(details);
-
-        // Cập nhật tổng kết lô đối soát
         batch.MatchedCount = matchedCount;
         batch.MismatchedCount = mismatchedCount;
         batch.UnmatchedCount = unmatchedCount;
@@ -151,9 +134,6 @@ public sealed class ReconcileService(AppDbContext db)
         return batch;
     }
 
-    /// <summary>
-    /// Chạy lại đối soát cho 1 đợt đã có (ví dụ sau khi nhập thêm giao dịch vào hệ thống).
-    /// </summary>
     public async Task<ReconcileBatch?> ReRunBatchAsync(long batchId, Guid orgId)
     {
         var batch = await db.ReconcileBatches
@@ -162,42 +142,23 @@ public sealed class ReconcileService(AppDbContext db)
 
         if (batch == null) return null;
 
-        var systemPayments = await db.Payments
-            .Where(p => p.OrgId == orgId)
-            .ToListAsync();
+        var systemPayments = await db.Payments.Where(p => p.OrgId == orgId).ToListAsync();
+        var refLookup = systemPayments.GroupBy(p => p.TxnRef, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+        var orderLookup = systemPayments.GroupBy(p => p.OrderId, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
 
-        var refLookup = systemPayments
-            .GroupBy(p => p.TxnRef, StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
-
-        var orderLookup = systemPayments
-            .GroupBy(p => p.OrderId, StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
-
-        int matchedCount = 0;
-        int mismatchedCount = 0;
-        int unmatchedCount = 0;
+        int matchedCount = 0, mismatchedCount = 0, unmatchedCount = 0;
         long matchedAmount = 0;
 
         foreach (var detail in batch.Details)
         {
-            PaymentIntent? matchedPayment = null;
-
-            if (!string.IsNullOrWhiteSpace(detail.TxnRef) && refLookup.TryGetValue(detail.TxnRef.Trim(), out var pByRef))
+            if (detail.MatchStatus == MatchStatus.Matched)
             {
-                matchedPayment = pByRef;
-            }
-            else if (!string.IsNullOrWhiteSpace(detail.TxnRef) && orderLookup.TryGetValue(detail.TxnRef.Trim(), out var pByOrd))
-            {
-                matchedPayment = pByOrd;
-            }
-            if (matchedPayment == null && !string.IsNullOrWhiteSpace(detail.Remark))
-            {
-                matchedPayment = systemPayments.FirstOrDefault(p =>
-                    detail.Remark.Contains(p.TxnRef, StringComparison.OrdinalIgnoreCase) ||
-                    (!string.IsNullOrWhiteSpace(p.OrderId) && detail.Remark.Contains(p.OrderId, StringComparison.OrdinalIgnoreCase)));
+                matchedCount++;
+                matchedAmount += detail.Amount;
+                continue;
             }
 
+            var matchedPayment = FindMatchingPayment(detail, systemPayments, refLookup, orderLookup);
             if (matchedPayment != null)
             {
                 detail.PaymentIntentId = matchedPayment.Id;
@@ -212,15 +173,7 @@ public sealed class ReconcileService(AppDbContext db)
                     detail.MatchedAt = DateTime.Now;
                     matchedCount++;
                     matchedAmount += detail.Amount;
-
-                    if (matchedPayment.Status == PayStatus.Pending)
-                    {
-                        matchedPayment.Status = PayStatus.Paid;
-                        matchedPayment.PaidAt = detail.TxnTime;
-                        matchedPayment.ResponseCode = "00";
-                        matchedPayment.BankCode = batch.BankCode;
-                        matchedPayment.VnpTransactionNo = detail.BankTxnNo;
-                    }
+                    await MarkPaymentMatchedAsync(matchedPayment, batch, detail);
                 }
                 else
                 {
@@ -249,9 +202,8 @@ public sealed class ReconcileService(AppDbContext db)
         return batch;
     }
 
-    /// <summary>Xử lý sai lệch thủ công cho 1 dòng sao kê (AmountMismatch / NotFound) và cập nhật lại tổng kết lô.</summary>
     public async Task<(bool ok, string msg, ReconcileBatch? batch)> ResolveDiscrepancyAsync(
-        long batchId, long detailId, Guid orgId, string? note)
+        long batchId, long detailId, Guid orgId, string? note, string? resolutionAction = null, string? resolvedBy = null)
     {
         using var tx = await db.Database.BeginTransactionAsync();
         var batch = await db.ReconcileBatches
@@ -265,20 +217,19 @@ public sealed class ReconcileService(AppDbContext db)
 
         detail.MatchStatus = MatchStatus.Matched;
         detail.MatchedAt = DateTime.Now;
+        detail.ResolutionAction = string.IsNullOrWhiteSpace(resolutionAction) ? "FeeAdjustment" : resolutionAction.Trim();
+        detail.ResolvedBy = string.IsNullOrWhiteSpace(resolvedBy) ? "accountant@minipay.vn" : resolvedBy.Trim();
+        detail.ResolvedAt = DateTime.Now;
         detail.DiscrepancyReason = string.IsNullOrWhiteSpace(note)
-            ? "Đã xác nhận xử lý chênh lệch thủ công."
-            : $"Đã xử lý thủ công: {note.Trim()}";
+            ? $"Đã xác nhận xử lý ({detail.ResolutionAction})."
+            : $"[{detail.ResolutionAction}] {note.Trim()}";
 
         if (detail.PaymentIntentId.HasValue)
         {
             var pay = await db.Payments.FirstOrDefaultAsync(p => p.Id == detail.PaymentIntentId.Value && p.OrgId == orgId);
-            if (pay != null && pay.Status == PayStatus.Pending)
+            if (pay != null)
             {
-                pay.Status = PayStatus.Paid;
-                pay.PaidAt = detail.TxnTime;
-                pay.ResponseCode = "00";
-                pay.BankCode = batch.BankCode;
-                pay.VnpTransactionNo = detail.BankTxnNo;
+                await MarkPaymentMatchedAsync(pay, batch, detail);
             }
         }
 
@@ -293,6 +244,94 @@ public sealed class ReconcileService(AppDbContext db)
         await tx.CommitAsync();
         return (true, "Đã xử lý sai lệch và cập nhật kết quả lô đối soát.", batch);
     }
+
+    public static List<BankStatementInputDto> ParseStatementStream(Stream stream, string fileName)
+    {
+        var ext = Path.GetExtension(fileName).ToLowerInvariant();
+        if (ext == ".xlsx" || ext == ".xlsm")
+        {
+            using var wb = new XLWorkbook(stream);
+            var ws = wb.Worksheets.First();
+            var rows = ws.RowsUsed().ToList();
+            var list = new List<BankStatementInputDto>();
+            for (var i = 1; i < rows.Count; i++)
+            {
+                var r = rows[i];
+                var bankTxnNo = r.Cell(1).GetString().Trim();
+                if (string.IsNullOrWhiteSpace(bankTxnNo)) continue;
+                var txnRef = r.Cell(2).GetString().Trim();
+                long.TryParse(new string(r.Cell(3).GetString().Where(c => char.IsDigit(c) || c == '-').ToArray()), out var amt);
+                if (amt == 0 && r.Cell(3).TryGetValue<double>(out var damt)) amt = (long)damt;
+                var remark = r.Cell(4).GetString().Trim();
+                var sender = r.Cell(5).GetString().Trim();
+                list.Add(new BankStatementInputDto(bankTxnNo, string.IsNullOrWhiteSpace(txnRef) ? null : txnRef, amt, remark, DateTime.Now, sender, null));
+            }
+            return list;
+        }
+        else
+        {
+            using var sr = new StreamReader(stream);
+            var lines = sr.ReadToEnd().Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
+            var list = new List<BankStatementInputDto>();
+            for (var i = 0; i < lines.Length; i++)
+            {
+                var line = lines[i].Trim();
+                if (string.IsNullOrWhiteSpace(line)) continue;
+                if (i == 0 && (line.Contains("BankTxn", StringComparison.OrdinalIgnoreCase) || line.Contains("Amount", StringComparison.OrdinalIgnoreCase)))
+                    continue;
+                var cols = line.Split(',');
+                if (cols.Length < 3) continue;
+                var bankTxnNo = cols[0].Trim().Trim('"');
+                var txnRef = cols[1].Trim().Trim('"');
+                long.TryParse(new string(cols[2].Where(c => char.IsDigit(c) || c == '-').ToArray()), out var amt);
+                var remark = cols.Length > 3 ? cols[3].Trim().Trim('"') : "";
+                var sender = cols.Length > 4 ? cols[4].Trim().Trim('"') : null;
+                list.Add(new BankStatementInputDto(bankTxnNo, string.IsNullOrWhiteSpace(txnRef) ? null : txnRef, amt, remark, DateTime.Now, sender, null));
+            }
+            return list;
+        }
+    }
+
+    private static PaymentIntent? FindMatchingPayment(
+        ReconcileDetail detail,
+        List<PaymentIntent> systemPayments,
+        Dictionary<string, PaymentIntent> refLookup,
+        Dictionary<string, PaymentIntent> orderLookup)
+    {
+        if (!string.IsNullOrWhiteSpace(detail.TxnRef) && refLookup.TryGetValue(detail.TxnRef.Trim(), out var pByRef))
+            return pByRef;
+        if (!string.IsNullOrWhiteSpace(detail.TxnRef) && orderLookup.TryGetValue(detail.TxnRef.Trim(), out var pByOrd))
+            return pByOrd;
+        if (!string.IsNullOrWhiteSpace(detail.Remark))
+        {
+            return systemPayments.FirstOrDefault(p =>
+                detail.Remark.Contains(p.TxnRef, StringComparison.OrdinalIgnoreCase) ||
+                (!string.IsNullOrWhiteSpace(p.OrderId) && detail.Remark.Contains(p.OrderId, StringComparison.OrdinalIgnoreCase)));
+        }
+        return null;
+    }
+
+    private async Task MarkPaymentMatchedAsync(PaymentIntent pay, ReconcileBatch batch, ReconcileDetail detail)
+    {
+        pay.IsReconciled = true;
+        pay.ReconciledBatchId = batch.Id;
+        if (pay.Status is PayStatus.Pending or PayStatus.Initiated or PayStatus.Authorized)
+        {
+            pay.Status = PayStatus.Paid;
+            pay.PaidAt = detail.TxnTime;
+            pay.ReceivedAmount = detail.Amount;
+            pay.ResponseCode = "00";
+            pay.BankCode = batch.BankCode;
+            pay.VnpTransactionNo = detail.BankTxnNo;
+            if (pay.PlatformFeeAmount == 0)
+            {
+                var (mdr, vat, net) = await VietQrService.ComputeMdrAsync(db, pay.OrgId, pay.Provider, pay.Amount);
+                pay.PlatformFeeAmount = mdr;
+                pay.VatOnFeeAmount = vat;
+                pay.NetAmount = net;
+            }
+        }
+    }
 }
 
 public sealed record BankStatementInputDto(
@@ -302,4 +341,5 @@ public sealed record BankStatementInputDto(
     string? Remark,
     DateTime? TxnTime,
     string? SenderAccount,
-    string? ReceiverAccount);
+    string? ReceiverAccount,
+    string? Direction = "Credit");

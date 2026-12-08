@@ -1,0 +1,158 @@
+using System.Text;
+using Microsoft.EntityFrameworkCore;
+using MiniPay.Data;
+using MiniPay.Models;
+
+namespace MiniPay.Services;
+
+/// <summary>
+/// Tạo chuỗi VietQR chuẩn EMVCo Merchant-Presented QR (NAPAS 247) kèm CRC16-CCITT (0x1021),
+/// tính phí MDR/VAT theo FeeSchedule và ghi nhận bút toán Sổ cái Kép.
+/// </summary>
+public static class VietQrService
+{
+    public static string BuildEmvCoPayload(string bankBin, string accountNumber, long amountVnd, string txnRef, string? merchantName = null)
+    {
+        var bin = string.IsNullOrWhiteSpace(bankBin) ? "970436" : bankBin.Trim();
+        var acct = string.IsNullOrWhiteSpace(accountNumber) ? "0011004123456" : accountNumber.Trim();
+
+        // Tag 38: Merchant Account Information (NAPAS GUID A000000727)
+        var bankInfo = Tlv("00", bin) + Tlv("01", acct);
+        var tag38 = Tlv("00", "A000000727") + Tlv("01", bankInfo) + Tlv("02", "QRIBFTTA");
+
+        // Tag 62: Additional Data Field Template (Subtag 08: Purpose / TxnRef)
+        var cleanRef = new string(txnRef.Where(c => char.IsLetterOrDigit(c) || c == '-' || c == '_').ToArray());
+        if (cleanRef.Length > 25) cleanRef = cleanRef[..25];
+        var tag62 = Tlv("08", cleanRef);
+
+        var sb = new StringBuilder();
+        sb.Append(Tlv("00", "01"));            // Payload Format Indicator
+        sb.Append(Tlv("01", "12"));            // Point of Initiation Method: Dynamic QR
+        sb.Append(Tlv("38", tag38));           // NAPAS 247
+        sb.Append(Tlv("53", "704"));           // Currency: VND
+        if (amountVnd > 0) sb.Append(Tlv("54", amountVnd.ToString()));
+        sb.Append(Tlv("58", "VN"));            // Country Code
+        if (!string.IsNullOrWhiteSpace(merchantName))
+        {
+            var mName = merchantName.Trim();
+            if (mName.Length > 25) mName = mName[..25];
+            sb.Append(Tlv("59", mName));
+        }
+        sb.Append(Tlv("62", tag62));
+        sb.Append("6304");
+
+        var crc = ComputeCrc16Ccitt(sb.ToString());
+        sb.Append(crc);
+        return sb.ToString();
+    }
+
+    private static string Tlv(string tag, string value)
+    {
+        var len = value.Length.ToString("D2");
+        return $"{tag}{len}{value}";
+    }
+
+    public static string ComputeCrc16Ccitt(string input)
+    {
+        ushort crc = 0xFFFF;
+        var bytes = Encoding.UTF8.GetBytes(input);
+        foreach (var b in bytes)
+        {
+            crc ^= (ushort)(b << 8);
+            for (var i = 0; i < 8; i++)
+            {
+                if ((crc & 0x8000) != 0)
+                    crc = (ushort)((crc << 1) ^ 0x1021);
+                else
+                    crc <<= 1;
+            }
+        }
+        return crc.ToString("X4");
+    }
+
+    public static string MapProviderToChannel(string? provider) => (provider ?? "").Trim().ToLowerInvariant() switch
+    {
+        "vietqr" or "bank_qr" => "VIETQR",
+        "vnpay" => "VNPAY",
+        "momo" => "MOMO",
+        "bank_transfer" => "BANK_TRANSFER",
+        "cod_settlement" => "COD",
+        _ => "VIETQR"
+    };
+
+    public static async Task<(long mdrFee, long vat, long netAmount)> ComputeMdrAsync(
+        AppDbContext db, Guid orgId, string? provider, long amount)
+    {
+        var channel = MapProviderToChannel(provider);
+        var feeRule = await db.FeeSchedules
+            .Where(f => f.IsActive && f.TxType == "PayIn" && (f.ChannelCode == channel || f.ChannelCode == "ALL"))
+            .OrderByDescending(f => f.OrgId == orgId)
+            .ThenBy(f => f.Id)
+            .FirstOrDefaultAsync();
+
+        decimal mdrPct = feeRule?.MdrPercent ?? (channel == "VIETQR" ? 0.55m : channel == "VNPAY" ? 1.15m : 1.50m);
+        long fixedFee = feeRule?.FixedFeeVnd ?? 1_100;
+        long minFee = feeRule?.MinFeeVnd ?? 1_100;
+        long? maxFee = feeRule?.MaxFeeVnd;
+        decimal vatPct = feeRule?.VatPercent ?? 10m;
+
+        long rawFee = feeRule?.CalcMode switch
+        {
+            "PercentageOnly" => (long)Math.Round(amount * mdrPct / 100m, MidpointRounding.AwayFromZero),
+            "FixedOnly" => fixedFee,
+            _ => (long)Math.Round(amount * mdrPct / 100m, MidpointRounding.AwayFromZero) + fixedFee
+        };
+        if (rawFee < minFee) rawFee = minFee;
+        if (maxFee.HasValue && rawFee > maxFee.Value) rawFee = maxFee.Value;
+
+        var vat = (long)Math.Round(rawFee * vatPct / 100m, MidpointRounding.AwayFromZero);
+        var net = Math.Max(0, amount - rawFee - vat);
+        return (rawFee, vat, net);
+    }
+
+    public static async Task PostLedgerAsync(
+        AppDbContext db, Guid? orgId, LedgerBucket bucket, string direction, long amount,
+        string refType, string refId, string description, string actor = "system")
+    {
+        if (amount <= 0) return;
+        var acctNo = orgId.HasValue
+            ? $"LDG-{orgId.Value.ToString("N")[..6].ToUpperInvariant()}-{bucket}"
+            : $"LDG-PLAT-{bucket}";
+
+        var acct = await db.LedgerAccounts.FirstOrDefaultAsync(a => a.AccountNo == acctNo);
+        if (acct is null)
+        {
+            acct = new LedgerAccount
+            {
+                OrgId = orgId,
+                AccountNo = acctNo,
+                BucketType = bucket,
+                Balance = 0,
+                UpdatedAt = DateTime.Now
+            };
+            db.LedgerAccounts.Add(acct);
+            await db.SaveChangesAsync();
+        }
+
+        var before = acct.Balance;
+        var after = direction == "Credit" ? before + amount : before - amount;
+        acct.Balance = after;
+        acct.UpdatedAt = DateTime.Now;
+
+        db.LedgerEntries.Add(new LedgerEntry
+        {
+            JournalBatchId = $"JRN-{DateTime.Now:yyyyMMddHHmmss}-{Random.Shared.Next(100, 999)}",
+            OrgId = orgId,
+            LedgerAccountId = acct.Id,
+            Direction = direction,
+            Amount = amount,
+            BalanceBefore = before,
+            BalanceAfter = after,
+            RefType = refType,
+            RefId = refId,
+            Description = description,
+            CreatedBy = actor,
+            CreatedAt = DateTime.Now
+        });
+    }
+}

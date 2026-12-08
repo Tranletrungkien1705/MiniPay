@@ -1,0 +1,117 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { BrowserRouter, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
+import { apiFetch } from './api/client';
+import { LayoutShell, SessionInfo } from './components/LayoutShell';
+import { OverviewPage } from './pages/OverviewPage';
+import { BiReportsPage } from './pages/BiReportsPage';
+import { PaymentsPage } from './pages/PaymentsPage';
+import { RefundsPage } from './pages/RefundsPage';
+import { ChargebacksPage } from './pages/ChargebacksPage';
+import { ReconcilePage } from './pages/ReconcilePage';
+import { SettlementsPage } from './pages/SettlementsPage';
+import { MastersPage } from './pages/MastersPage';
+
+function AppRoutes() {
+  const navigate = useNavigate();
+  const [session, setSession] = useState<SessionInfo | null>(null);
+  const [flash, setFlash] = useState<{ text: string; ok: boolean } | null>(null);
+  const [refreshTick, setRefreshTick] = useState(0);
+  const [createPaySig, setCreatePaySig] = useState(0);
+  const [uploadRecSig, setUploadRecSig] = useState(0);
+
+  const onFlash = useCallback((text: string, ok = true) => {
+    if (!text) {
+      setFlash(null);
+      return;
+    }
+    setFlash({ text, ok });
+  }, []);
+
+  useEffect(() => {
+    if (!flash) return;
+    const t = setTimeout(() => setFlash(null), 5000);
+    return () => clearTimeout(t);
+  }, [flash]);
+
+  const loadSession = useCallback(async () => {
+    try {
+      const s = await apiFetch<SessionInfo>('/api/auth/session');
+      setSession(s);
+    } catch {
+      setSession({ authenticated: false });
+    }
+    setRefreshTick((x) => x + 1);
+  }, []);
+
+  useEffect(() => {
+    loadSession();
+  }, [loadSession]);
+
+  const bump = () => setRefreshTick((x) => x + 1);
+
+  return (
+    <LayoutShell
+      session={session}
+      onSessionChange={loadSession}
+      flash={flash}
+      onFlash={onFlash}
+      onQuickCreatePay={() => {
+        navigate('/payments');
+        setCreatePaySig((x) => x + 1);
+      }}
+      onQuickUploadStatement={() => {
+        navigate('/reconcile');
+        setUploadRecSig((x) => x + 1);
+      }}
+    >
+      <Routes>
+        <Route path="/" element={<OverviewPage onFlash={onFlash} refreshTick={refreshTick} />} />
+        <Route path="/bi-reports" element={<BiReportsPage onFlash={onFlash} refreshTick={refreshTick} />} />
+        <Route
+          path="/payments"
+          element={
+            <PaymentsPage
+              onFlash={onFlash}
+              refreshTick={refreshTick}
+              onChanged={bump}
+              openCreateSignal={createPaySig}
+            />
+          }
+        />
+        <Route path="/refunds" element={<RefundsPage onFlash={onFlash} refreshTick={refreshTick} onChanged={bump} />} />
+        <Route path="/chargebacks" element={<ChargebacksPage onFlash={onFlash} refreshTick={refreshTick} onChanged={bump} />} />
+        <Route
+          path="/reconcile"
+          element={
+            <ReconcilePage
+              onFlash={onFlash}
+              refreshTick={refreshTick}
+              onChanged={bump}
+              openUploadSignal={uploadRecSig}
+            />
+          }
+        />
+        <Route path="/settlements" element={<SettlementsPage onFlash={onFlash} refreshTick={refreshTick} onChanged={bump} />} />
+
+        <Route path="/masters/merchants" element={<MastersPage masterKey="merchants" onFlash={onFlash} />} />
+        <Route path="/masters/bank-accounts" element={<MastersPage masterKey="bank-accounts" onFlash={onFlash} />} />
+        <Route path="/masters/channels" element={<MastersPage masterKey="channels" onFlash={onFlash} />} />
+        <Route path="/masters/fee-schedules" element={<MastersPage masterKey="fee-schedules" onFlash={onFlash} />} />
+        <Route path="/masters/settlement-schedules" element={<MastersPage masterKey="settlement-schedules" onFlash={onFlash} />} />
+        <Route path="/masters/bank-parsers" element={<MastersPage masterKey="bank-parsers" onFlash={onFlash} />} />
+        <Route path="/masters/reason-codes" element={<MastersPage masterKey="reason-codes" onFlash={onFlash} />} />
+        <Route path="/masters/risk-rules" element={<MastersPage masterKey="risk-rules" onFlash={onFlash} />} />
+
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </LayoutShell>
+  );
+}
+
+export default function App() {
+  return (
+    <BrowserRouter>
+      <AppRoutes />
+    </BrowserRouter>
+  );
+}

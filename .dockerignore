@@ -1,0 +1,7 @@
+bin/
+obj/
+*.db
+*.db-*
+clientapp/node_modules/
+clientapp/dist/
+.git/

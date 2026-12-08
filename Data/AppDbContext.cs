@@ -10,10 +10,30 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> opt) : DbContext
     public DbSet<ReconcileBatch> ReconcileBatches => Set<ReconcileBatch>();
     public DbSet<ReconcileDetail> ReconcileDetails => Set<ReconcileDetail>();
 
+    public DbSet<BankAccount> BankAccounts => Set<BankAccount>();
+    public DbSet<PaymentChannelConfig> PaymentChannelConfigs => Set<PaymentChannelConfig>();
+    public DbSet<FeeSchedule> FeeSchedules => Set<FeeSchedule>();
+    public DbSet<SettlementSchedule> SettlementSchedules => Set<SettlementSchedule>();
+    public DbSet<BankCatalogParser> BankCatalogAndParsers => Set<BankCatalogParser>();
+    public DbSet<ReasonCode> ReasonCodes => Set<ReasonCode>();
+    public DbSet<RiskRule> RiskRules => Set<RiskRule>();
+
+    public DbSet<RefundRequest> RefundRequests => Set<RefundRequest>();
+    public DbSet<ChargebackCase> ChargebackCases => Set<ChargebackCase>();
+    public DbSet<LedgerAccount> LedgerAccounts => Set<LedgerAccount>();
+    public DbSet<LedgerEntry> LedgerEntries => Set<LedgerEntry>();
+    public DbSet<SettlementBatch> SettlementBatches => Set<SettlementBatch>();
+    public DbSet<PayoutOrder> PayoutOrders => Set<PayoutOrder>();
+    public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
+
     protected override void OnModelCreating(ModelBuilder b)
     {
         b.Entity<Org>().HasIndex(x => x.ApiKey).IsUnique();
+        b.Entity<Org>().Property(x => x.KybStatus).HasConversion<int>();
+        b.Entity<Org>().Property(x => x.RiskTier).HasConversion<int>();
+
         b.Entity<PaymentIntent>().HasIndex(x => x.TxnRef).IsUnique();
+        b.Entity<PaymentIntent>().HasIndex(x => new { x.OrgId, x.IdempotencyKey });
         b.Entity<PaymentIntent>().Property(x => x.Status).HasConversion<int>();
 
         b.Entity<ReconcileBatch>().HasIndex(x => new { x.OrgId, x.BatchCode }).IsUnique();
@@ -27,5 +47,29 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> opt) : DbContext
         b.Entity<ReconcileDetail>().Property(x => x.MatchStatus).HasConversion<int>();
         b.Entity<ReconcileDetail>().HasIndex(x => x.BatchId);
         b.Entity<ReconcileDetail>().HasIndex(x => new { x.OrgId, x.TxnRef });
+
+        b.Entity<BankAccount>().HasIndex(x => x.AccountCode).IsUnique();
+        b.Entity<PaymentChannelConfig>().HasIndex(x => x.ConfigCode).IsUnique();
+        b.Entity<FeeSchedule>().HasIndex(x => x.FeeCode).IsUnique();
+        b.Entity<SettlementSchedule>().HasIndex(x => x.ScheduleCode).IsUnique();
+        b.Entity<BankCatalogParser>().HasIndex(x => x.BankCode).IsUnique();
+        b.Entity<ReasonCode>().HasIndex(x => x.Code).IsUnique();
+        b.Entity<RiskRule>().HasIndex(x => x.RuleCode).IsUnique();
+
+        b.Entity<RefundRequest>().HasIndex(x => x.RefundCode).IsUnique();
+        b.Entity<RefundRequest>().Property(x => x.Status).HasConversion<int>();
+
+        b.Entity<ChargebackCase>().HasIndex(x => x.CaseCode).IsUnique();
+        b.Entity<ChargebackCase>().Property(x => x.Status).HasConversion<int>();
+
+        b.Entity<LedgerAccount>().HasIndex(x => x.AccountNo).IsUnique();
+        b.Entity<LedgerAccount>().Property(x => x.BucketType).HasConversion<int>();
+        b.Entity<LedgerEntry>().HasIndex(x => x.JournalBatchId);
+
+        b.Entity<SettlementBatch>().HasIndex(x => x.SettlementCode).IsUnique();
+        b.Entity<SettlementBatch>().Property(x => x.Status).HasConversion<int>();
+
+        b.Entity<PayoutOrder>().HasIndex(x => x.PayoutCode).IsUnique();
+        b.Entity<PayoutOrder>().Property(x => x.Status).HasConversion<int>();
     }
 }

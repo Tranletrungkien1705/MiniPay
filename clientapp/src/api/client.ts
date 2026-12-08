@@ -1,0 +1,209 @@
+const TOKEN_KEY = 'minipay_access_token';
+const APIKEY_KEY = 'minipay_apikey';
+const DEFAULT_APIKEY = 'demo-pay';
+
+export function getAccessToken(): string {
+  return sessionStorage.getItem(TOKEN_KEY) || '';
+}
+
+export function setAccessToken(token: string) {
+  if (token) sessionStorage.setItem(TOKEN_KEY, token);
+  else sessionStorage.removeItem(TOKEN_KEY);
+}
+
+export function getApiKey(): string {
+  return sessionStorage.getItem(APIKEY_KEY) || DEFAULT_APIKEY;
+}
+
+export function setApiKey(key: string) {
+  sessionStorage.setItem(APIKEY_KEY, key || DEFAULT_APIKEY);
+}
+
+export interface ApiError extends Error {
+  status?: number;
+}
+
+export async function apiFetch<T>(url: string, options: RequestInit = {}): Promise<T> {
+  const headers: Record<string, string> = {
+    'X-Api-Key': getApiKey(),
+    ...(options.headers as Record<string, string> | undefined),
+  };
+  const tok = getAccessToken();
+  if (tok && !headers['Authorization']) {
+    headers['Authorization'] = `Bearer ${tok}`;
+  }
+  if (options.body && !(options.body instanceof FormData) && !headers['Content-Type']) {
+    headers['Content-Type'] = 'application/json';
+  }
+
+  const res = await fetch(url, {
+    ...options,
+    credentials: 'include',
+    headers,
+  });
+
+  if (!res.ok) {
+    let msg = `Lỗi HTTP ${res.status}`;
+    try {
+      const data = await res.json();
+      msg = data.error || data.message || msg;
+    } catch {
+      // ignore json parse error
+    }
+    const err = new Error(msg) as ApiError;
+    err.status = res.status;
+    throw err;
+  }
+
+  const ct = res.headers.get('content-type') || '';
+  if (ct.includes('application/json')) {
+    return (await res.json()) as T;
+  }
+  return (await res.text()) as unknown as T;
+}
+
+export async function downloadBinary(url: string, fallbackName: string): Promise<void> {
+  const headers: Record<string, string> = {
+    'X-Api-Key': getApiKey(),
+  };
+  const tok = getAccessToken();
+  if (tok) headers['Authorization'] = `Bearer ${tok}`;
+
+  const res = await fetch(url, { credentials: 'include', headers });
+  if (!res.ok) {
+    let msg = `Không thể tải tệp (HTTP ${res.status})`;
+    try {
+      const d = await res.json();
+      if (d?.error) msg = d.error;
+    } catch {
+      // ignore
+    }
+    throw new Error(msg);
+  }
+  const blob = await res.blob();
+  const objUrl = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = objUrl;
+  const cd = res.headers.get('content-disposition') || '';
+  const match = cd.match(/filename\*?=(?:UTF-8'')?"?([^";\n]+)"?/i);
+  a.download = match ? decodeURIComponent(match[1]) : fallbackName;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(objUrl);
+}
+
+export function fmtMoney(n: number | null | undefined): string {
+  return Number(n || 0).toLocaleString('vi-VN') + ' đ';
+}
+
+export function fmtDate(s: string | null | undefined): string {
+  if (!s) return '—';
+  return String(s).replace('T', ' ').slice(0, 16);
+}
+
+export function fmtProvider(p: string | null | undefined): string {
+  switch ((p || '').toLowerCase()) {
+    case 'vietqr':
+    case 'bank_qr':
+      return 'VietQR';
+    case 'vnpay':
+      return 'VNPay';
+    case 'momo':
+      return 'MoMo';
+    case 'bank_transfer':
+      return 'Chuyển khoản B2B';
+    case 'cod_settlement':
+      return 'Đối soát COD';
+    case 'internal':
+      return 'Nội bộ';
+    default:
+      return p || '—';
+  }
+}
+
+export function statusBadgeInfo(status: string): { label: string; cls: string } {
+  const s = (status || '').toLowerCase();
+  switch (s) {
+    case 'paid':
+    case 'matched':
+    case 'completed':
+    case 'settled':
+    case 'settledtobank':
+    case 'succeeded':
+    case 'won':
+    case 'verified':
+    case 'refunded':
+      return {
+        label:
+          s === 'paid' ? 'Đã thanh toán' :
+          s === 'settledtobank' ? 'Đã quyết toán NH' :
+          s === 'settled' ? 'Đã giải ngân' :
+          s === 'succeeded' ? 'Thành công' :
+          s === 'matched' ? 'Khớp chuẩn' :
+          s === 'completed' ? 'Khớp hoàn toàn' :
+          s === 'won' ? 'Thắng kiện' :
+          s === 'verified' ? 'Đã xác thực' :
+          s === 'refunded' ? 'Đã hoàn tiền' : status,
+        cls: s === 'refunded' ? 'badge info' : 'badge ok',
+      };
+    case 'pending':
+    case 'initiated':
+    case 'authorized':
+    case 'requested':
+    case 'pendingreview':
+    case 'pendingmakerchecker':
+    case 'evidencerequested':
+    case 'opened':
+    case 'partiallyrefunded':
+    case 'discrepant':
+    case 'amountmismatch':
+      return {
+        label:
+          s === 'initiated' ? 'Khởi tạo' :
+          s === 'pending' ? 'Chờ thanh toán' :
+          s === 'authorized' ? 'Đã ủy quyền' :
+          s === 'requested' ? 'Chờ duyệt' :
+          s === 'pendingreview' ? 'Chờ duyệt QT' :
+          s === 'pendingmakerchecker' ? 'Chờ duyệt 2FA' :
+          s === 'evidencerequested' ? 'Chờ chứng từ' :
+          s === 'opened' ? 'Mới mở' :
+          s === 'partiallyrefunded' ? 'Hoàn một phần' :
+          s === 'discrepant' ? 'Có sai lệch' :
+          s === 'amountmismatch' ? 'Lệch số tiền' : status,
+        cls: 'badge warn',
+      };
+    case 'approved':
+    case 'submittedtoissuer':
+    case 'payoutinitiated':
+      return {
+        label:
+          s === 'approved' ? 'Đã duyệt' :
+          s === 'submittedtoissuer' ? 'Đã nộp NH' :
+          s === 'payoutinitiated' ? 'Đang chi hộ' : status,
+        cls: 'badge info',
+      };
+    case 'failed':
+    case 'rejected':
+    case 'cancelled':
+    case 'expired':
+    case 'disputed':
+    case 'chargebacklost':
+    case 'lost':
+    case 'notfound':
+      return {
+        label:
+          s === 'failed' ? 'Thất bại' :
+          s === 'rejected' ? 'Từ chối' :
+          s === 'cancelled' ? 'Đã hủy' :
+          s === 'expired' ? 'Hết hạn' :
+          s === 'disputed' ? 'Tranh chấp' :
+          s === 'chargebacklost' ? 'Thua Chargeback' :
+          s === 'lost' ? 'Thua kiện' :
+          s === 'notfound' ? 'Chưa thấy' : status,
+        cls: 'badge err',
+      };
+    default:
+      return { label: status || '—', cls: 'badge' };
+  }
+}

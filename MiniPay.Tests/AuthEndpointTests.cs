@@ -40,6 +40,7 @@ public class AuthEndpointTests
         }
         finally
         {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
             if (File.Exists(dbFile)) File.Delete(dbFile);
         }
     }
@@ -63,6 +64,7 @@ public class AuthEndpointTests
         }
         finally
         {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
             if (File.Exists(dbFile)) File.Delete(dbFile);
         }
     }
