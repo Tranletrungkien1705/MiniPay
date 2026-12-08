@@ -78,6 +78,11 @@ export const BiReportsPage: React.FC<{ onFlash: (t: string, ok?: boolean) => voi
             <div className="kpi-sub">Hoàn: {fmtMoney(bi.refundedTotal)} · CB: {fmtMoney(bi.disputeTotal)}</div>
           </div>
         </div>
+        <div className="flash ok" style={{ marginTop: 14, marginBottom: 0, background: '#f0fdfa', borderColor: '#99f6e4', color: '#0f172a' }}>
+          <span>
+            <strong>Cân đối Escrow Thông tư 40/2024:</strong> Tài sản giữ hộ <strong>{fmtMoney(bi.escrowBalance)}</strong> = Khả dụng ({fmtMoney(bi.availableBalance)}) + Dự phòng Reserve ({fmtMoney(bi.reserveBalance)}) + Phong tỏa Dispute ({fmtMoney(bi.disputeHoldBalance)}) · <strong>Take Rate</strong> = {bi.grossVolume > 0 ? ((bi.totalMdrAndVat * 100) / bi.grossVolume).toFixed(2) : '0.00'}% trên GMV.
+          </span>
+        </div>
       </div>
 
       <div className="grid-2">

@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { apiFetch, downloadBinary, fmtDate, fmtMoney, fmtProvider, statusBadgeInfo } from '../api/client';
 import { DataTablePaged, ColumnDef } from '../components/DataTablePaged';
 import { VietQrCard } from '../components/VietQrModal';
@@ -18,15 +19,22 @@ export const PaymentsPage: React.FC<PaymentsPageProps> = ({
   onChanged,
   openCreateSignal,
 }) => {
+  const [searchParams, setSearchParams] = useSearchParams();
   const [items, setItems] = useState<any[]>([]);
   const [totalCount, setTotalCount] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(15);
   const [q, setQ] = useState('');
-  const [status, setStatus] = useState('');
+  const [status, setStatus] = useState(searchParams.get('status') || '');
   const [provider, setProvider] = useState('');
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    const s = searchParams.get('status') || '';
+    setStatus(s);
+    setPage(1);
+  }, [searchParams]);
 
   const [detail, setDetail] = useState<any>(null);
   const [createOpen, setCreateOpen] = useState(false);
@@ -230,7 +238,7 @@ export const PaymentsPage: React.FC<PaymentsPageProps> = ({
         onExportPdf={() => downloadBinary(`/api/v1/export/payments.pdf?status=${status}&provider=${provider}`, 'minipay-giao-dich.pdf').catch((e) => onFlash(e.message, false))}
         filters={
           <>
-            <select className="select" value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }}>
+            <select className="select" value={status} onChange={(e) => { const v = e.target.value; setStatus(v); setPage(1); setSearchParams(v ? { status: v } : {}); }}>
               <option value="">Tất cả trạng thái</option>
               <option value="Initiated">Khởi tạo (Initiated)</option>
               <option value="Pending">Chờ thanh toán (Pending)</option>

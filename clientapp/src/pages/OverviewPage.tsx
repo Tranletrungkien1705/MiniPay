@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { apiFetch, downloadBinary, fmtDate, fmtMoney, fmtProvider, statusBadgeInfo } from '../api/client';
+import { VinaWorkflowMap, VinaWorkflowStep } from '../vinacore-ui';
 
 interface OverviewPageProps {
   authenticated: boolean;
@@ -10,10 +11,12 @@ interface OverviewPageProps {
 }
 
 export const OverviewPage: React.FC<OverviewPageProps> = ({ authenticated, sessionLoaded, onFlash, refreshTick }) => {
+  const navigate = useNavigate();
   const [settlement, setSettlement] = useState<any>(null);
   const [summary, setSummary] = useState<any>(null);
   const [payments, setPayments] = useState<any[]>([]);
   const [bi, setBi] = useState<any>(null);
+  const [wf, setWf] = useState<any>(null);
   const [authRequired, setAuthRequired] = useState(false);
 
   useEffect(() => {
@@ -25,17 +28,19 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ authenticated, sessi
     let active = true;
     (async () => {
       try {
-        const [stl, sum, payRes, biRes] = await Promise.all([
+        const [stl, sum, payRes, biRes, wfRes] = await Promise.all([
           apiFetch<any>('/api/spa/settlement'),
           apiFetch<any>('/api/reconcile/summary'),
           apiFetch<any>('/api/v1/payments?page=1&pageSize=15'),
           apiFetch<any>('/api/v1/reports/bi'),
+          apiFetch<any>('/api/v1/workflow-summary').catch(() => null),
         ]);
         if (!active) return;
         setSettlement(stl);
         setSummary(sum);
         setPayments(payRes.items || []);
         setBi(biRes);
+        setWf(wfRes);
         setAuthRequired(false);
       } catch (e: any) {
         if (!active) return;
@@ -47,21 +52,120 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ authenticated, sessi
     };
   }, [authenticated, sessionLoaded, refreshTick]);
 
+  const workflowSteps: VinaWorkflowStep[] = useMemo(() => {
+    const pendingPay = wf?.pendingPaymentsCount ?? settlement?.pendingCount ?? 0;
+    const riskCount = (wf?.pendingRefundsCount ?? 0) + (wf?.openChargebacksCount ?? 0);
+    const pendingStl = wf?.pendingSettlementsCount ?? 0;
+    const unmatched = wf?.unmatchedBankCount ?? 0;
+    return [
+      {
+        id: 'b1', stepNo: 1, phase: 'input',
+        title: 'Hồ sơ Merchant KYB & Cấu hình Kênh',
+        subtitle: 'Duyệt KYB, MCC, hạn mức Pay-in/Payout, biểu phí MDR & kênh VietQR/VNPay/MoMo.',
+        role: 'Vận hành',
+        count: wf ? `${wf.merchantsCount} MC · ${wf.activeChannelsCount} kênh` : 'KYB',
+        to: '/masters/merchants',
+      },
+      {
+        id: 'b2', stepNo: 2, phase: 'input',
+        title: 'Khởi tạo Giao dịch & Mã VietQR NAPAS',
+        subtitle: 'Tạo PaymentIntent với Idempotency-Key và sinh QR EMVCo CRC16 NAPAS 24/7.',
+        role: 'Merchant',
+        count: wf ? wf.totalPaymentsCount : '—',
+        countLabel: 'giao dịch',
+        to: '/payments',
+      },
+      {
+        id: 'b3', stepNo: 3, phase: 'process',
+        title: 'Xác nhận Thanh toán & QueryDR',
+        subtitle: 'Xác thực IPN webhook chữ ký HMAC, chạy QueryDR kiểm tra & capture tiền về Escrow.',
+        role: 'Hệ thống',
+        count: pendingPay,
+        countLabel: pendingPay > 0 ? 'chờ xác nhận' : 'hoàn tất',
+        pendingCount: pendingPay > 0 ? pendingPay : undefined,
+        status: pendingPay > 0 ? 'warn' : 'ok',
+        to: '/payments?status=Pending',
+      },
+      {
+        id: 'b4', stepNo: 4, phase: 'finance',
+        title: 'Hạch toán Sổ cái Kép Escrow & Phí MDR',
+        subtitle: 'Ghi nhận 2 chiều Nợ/Có tách Escrow, Khả dụng, Reserve & kiểm toán phí MDR.',
+        role: 'Kế toán',
+        count: unmatched,
+        countLabel: unmatched > 0 ? 'dòng lệch NH' : 'khớp MDR',
+        pendingCount: unmatched > 0 ? unmatched : undefined,
+        status: unmatched > 0 ? 'warn' : 'ok',
+        to: '/settlements?tab=ledger',
+      },
+      {
+        id: 'b5', stepNo: 5, phase: 'approve',
+        title: 'Xử lý Hoàn tiền & Tranh chấp Chargeback',
+        subtitle: 'Duyệt Refund 2 cấp, nộp Evidence Pack kháng cáo Chargeback & giữ DisputeHold.',
+        role: 'Rủi ro',
+        count: riskCount,
+        countLabel: riskCount > 0 ? 'hồ sơ mở' : 'an toàn',
+        pendingCount: riskCount,
+        status: riskCount > 0 ? 'danger' : 'ok',
+        to: '/refunds',
+      },
+      {
+        id: 'b6', stepNo: 6, phase: 'finance',
+        title: 'Quyết toán & Chi trả Split Payout T+N',
+        subtitle: 'Cut-off lô quyết toán T+N, duyệt 2FA QĐ2345 & giải ngân Split Payout NAPAS 24/7.',
+        role: 'Ngân hàng',
+        count: pendingStl,
+        countLabel: pendingStl > 0 ? 'lô chờ chi' : 'đã chi trả',
+        pendingCount: pendingStl > 0 ? pendingStl : undefined,
+        status: pendingStl > 0 ? 'warn' : 'ok',
+        to: '/settlements?tab=batches',
+      },
+      {
+        id: 'b7', stepNo: 7, phase: 'done',
+        title: 'Cân đối Escrow TT40 & Báo cáo Take Rate',
+        subtitle: 'Đối chiếu phương trình Escrow Thông tư 40/2024, Take Rate % & sức khỏe kênh BI.',
+        role: 'Quản lý',
+        count: wf ? `${wf.takeRatePct}%` : (bi ? `${bi.successRatePercent}%` : 'TT40'),
+        countLabel: wf ? 'Take Rate' : 'cân đối',
+        status: 'ok',
+        to: '/bi-reports',
+      },
+    ];
+  }, [wf, settlement, bi]);
+
   if (authRequired) {
     return (
-      <div className="card">
-        <h3 className="card-title">Yêu cầu xác thực phiên làm việc</h3>
-        <p className="muted" style={{ marginTop: 8 }}>
-          Vui lòng bấm nút <strong>Đăng nhập</strong> ở góc trên bên phải để xem dữ liệu giao dịch thanh toán, đối soát ngân hàng và báo cáo tài chính.
-        </p>
-      </div>
+      <>
+        <VinaWorkflowMap
+          title="Chu trình Cổng Thanh toán & Quyết toán Escrow TT40 (7 Bước)"
+          subtitle="Đăng nhập ở góc trên bên phải để tải số liệu trực tiếp và thao tác từng bước trong luồng nghiệp vụ."
+          steps={workflowSteps}
+          activeStepId="b1"
+          onSelectStep={(step) => step?.to && navigate(step.to)}
+        />
+        <div className="card">
+          <h3 className="card-title">Yêu cầu xác thực phiên làm việc</h3>
+          <p className="muted" style={{ marginTop: 8 }}>
+            Vui lòng bấm nút <strong>Đăng nhập</strong> ở góc trên bên phải để xem dữ liệu giao dịch thanh toán, đối soát ngân hàng và báo cáo tài chính.
+          </p>
+        </div>
+      </>
     );
   }
 
   const maxChannelGross = Math.max(1, ...(bi?.channelBreakdown || []).map((c: any) => c.grossVolume || 0));
+  const escrowSumBuckets = (bi?.availableBalance || 0) + (bi?.reserveBalance || 0) + (bi?.disputeHoldBalance || 0);
+  const escrowVariance = (bi?.escrowBalance || 0) - escrowSumBuckets;
 
   return (
     <>
+      <VinaWorkflowMap
+        title="Chu trình Cổng Thanh toán & Quyết toán Escrow TT40 (7 Bước)"
+        subtitle="Từ Merchant KYB → VietQR NAPAS → QueryDR → Sổ cái Kép MDR → Hoàn tiền/Chargeback → Split Payout T+N → Cân đối Escrow TT40."
+        steps={workflowSteps}
+        activeStepId={(wf?.pendingRefundsCount || 0) + (wf?.openChargebacksCount || 0) > 0 ? 'b5' : 'b4'}
+        onSelectStep={(step) => step?.to && navigate(step.to)}
+      />
+
       <div className="grid-4">
         <div className="kpi teal">
           <div className="kpi-lbl">Gross Volume (GMV)</div>
@@ -107,6 +211,23 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ authenticated, sessi
           <div className="kpi-lbl">Phong tỏa Tranh chấp</div>
           <div className="kpi-val">{fmtMoney(bi?.disputeHoldBalance)}</div>
           <div className="kpi-sub">Tỷ lệ hoàn: {bi?.refundRatioPercent ?? 0}% · CB: {bi?.disputeRatioPercent ?? 0}%</div>
+        </div>
+      </div>
+
+      <div className="card">
+        <div className="card-header">
+          <div>
+            <h3 className="card-title">Kiểm soát Cân bằng Escrow (Thông tư 40/2024/TT-NHNN) &amp; Take Rate</h3>
+            <div className="muted">
+              Phương trình giữ hộ: Tài khoản Escrow ({fmtMoney(bi?.escrowBalance)}) = Khả dụng ({fmtMoney(bi?.availableBalance)}) + Dự phòng ({fmtMoney(bi?.reserveBalance)}) + Tranh chấp ({fmtMoney(bi?.disputeHoldBalance)}) · Chênh lệch:{' '}
+              <strong style={{ color: escrowVariance === 0 ? '#059669' : '#d97706' }}>{fmtMoney(escrowVariance)}</strong>
+            </div>
+          </div>
+          <div className="row">
+            <span className="badge primary">Take Rate: {wf?.takeRatePct ?? 0}%</span>
+            <Link to="/settlements?tab=escrow" className="btn ghost xs">Kiểm kê Escrow →</Link>
+            <Link to="/fee-audit" className="btn ghost xs">Kiểm toán Phí MDR →</Link>
+          </div>
         </div>
       </div>
 

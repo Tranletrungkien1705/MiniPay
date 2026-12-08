@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { apiFetch, downloadBinary, fmtDate, fmtMoney, statusBadgeInfo } from '../api/client';
 import { ColumnDef, DataTablePaged } from '../components/DataTablePaged';
 
@@ -7,7 +8,20 @@ export const SettlementsPage: React.FC<{ onFlash: (t: string, ok?: boolean) => v
   refreshTick,
   onChanged,
 }) => {
-  const [subTab, setSubTab] = useState<'batches' | 'payouts' | 'ledger' | 'split' | 'escrow'>('batches');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const initialTab = searchParams.get('tab');
+  const validTab = initialTab && ['batches', 'payouts', 'ledger', 'split', 'escrow'].includes(initialTab)
+    ? (initialTab as 'batches' | 'payouts' | 'ledger' | 'split' | 'escrow')
+    : 'batches';
+  const [subTab, setSubTab] = useState<'batches' | 'payouts' | 'ledger' | 'split' | 'escrow'>(validTab);
+
+  useEffect(() => {
+    const t = searchParams.get('tab');
+    if (t && ['batches', 'payouts', 'ledger', 'split', 'escrow'].includes(t)) {
+      setSubTab(t as 'batches' | 'payouts' | 'ledger' | 'split' | 'escrow');
+      setPage(1);
+    }
+  }, [searchParams]);
   const [batches, setBatches] = useState<any>({ items: [], totalCount: 0, page: 1, pageSize: 15, totalPages: 1 });
   const [payouts, setPayouts] = useState<any>({ items: [], totalCount: 0, page: 1, pageSize: 15, totalPages: 1 });
   const [ledger, setLedger] = useState<any>({ accounts: [], entries: { items: [], totalCount: 0, page: 1, pageSize: 15, totalPages: 1 } });

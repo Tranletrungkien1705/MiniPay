@@ -521,6 +521,53 @@ public static class MasterAndBiEndpoints
         });
 
         // ===== BI & CASHFLOW REPORTS =====
+        g.MapGet("/workflow-summary", async (AppDbContext db, ITenantContext tc) =>
+        {
+            var orgId = tc.OrgId;
+            var merchantsCount = await db.Orgs.CountAsync(o => o.IsActive);
+            var activeChannelsCount = await db.PaymentChannelConfigs.CountAsync(c => c.OrgId == orgId && c.IsActive);
+            var payments = await db.Payments.Where(p => p.OrgId == orgId).ToListAsync();
+            var pendingPayments = payments.Count(p => p.Status is PayStatus.Initiated or PayStatus.Pending or PayStatus.Authorized);
+            var paidPayments = payments.Count(p => p.Status == PayStatus.Paid);
+            var settledPayments = payments.Count(p => p.Status == PayStatus.SettledToBank);
+
+            var ledger = await db.LedgerAccounts.Where(a => a.OrgId == orgId || a.OrgId == null).ToListAsync();
+            var escrowBalance = ledger.Where(a => a.BucketType == LedgerBucket.EscrowAsset).Sum(a => a.Balance);
+            var availableBalance = ledger.Where(a => a.BucketType == LedgerBucket.Available).Sum(a => a.Balance);
+            var reserveBalance = ledger.Where(a => a.BucketType == LedgerBucket.RollingReserve).Sum(a => a.Balance);
+            var disputeHoldBalance = ledger.Where(a => a.BucketType == LedgerBucket.DisputeHold).Sum(a => a.Balance);
+
+            var pendingRefunds = await db.RefundRequests.CountAsync(r => r.OrgId == orgId && (r.Status == RefundStatus.Requested || r.Status == RefundStatus.Approved));
+            var openChargebacks = await db.ChargebackCases.CountAsync(c => c.OrgId == orgId && c.Status != ChargebackStatus.Won && c.Status != ChargebackStatus.Lost);
+            var pendingSettlements = await db.SettlementBatches.CountAsync(s => s.OrgId == orgId && s.Status != SettlementBatchStatus.Settled);
+            var unmatchedBank = await db.ReconcileDetails.CountAsync(d => d.OrgId == orgId && d.MatchStatus != MatchStatus.Matched);
+            var feeOvercharged = await db.BankFeeAuditItems.CountAsync(a => a.OrgId == orgId && a.AuditStatus == "Overcharged");
+
+            var paidVol = payments.Where(p => p.Status is PayStatus.Paid or PayStatus.SettledToBank).Sum(p => p.Amount);
+            var totalFee = payments.Where(p => p.Status is PayStatus.Paid or PayStatus.SettledToBank).Sum(p => p.PlatformFeeAmount + p.VatOnFeeAmount);
+            var takeRatePct = paidVol > 0 ? Math.Round(totalFee * 100.0 / paidVol, 2) : 0.0;
+
+            return Results.Ok(new
+            {
+                merchantsCount,
+                activeChannelsCount,
+                totalPaymentsCount = payments.Count,
+                pendingPaymentsCount = pendingPayments,
+                paidPaymentsCount = paidPayments,
+                settledPaymentsCount = settledPayments,
+                escrowBalance,
+                availableBalance,
+                reserveBalance,
+                disputeHoldBalance,
+                pendingRefundsCount = pendingRefunds,
+                openChargebacksCount = openChargebacks,
+                pendingSettlementsCount = pendingSettlements,
+                unmatchedBankCount = unmatchedBank,
+                feeOverchargedCount = feeOvercharged,
+                takeRatePct
+            });
+        });
+
         g.MapGet("/reports/bi", async (AppDbContext db, ITenantContext tc) =>
         {
             var data = await BuildBiSnapshotAsync(db, tc.OrgId);

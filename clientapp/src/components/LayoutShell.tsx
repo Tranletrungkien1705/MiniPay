@@ -13,7 +13,7 @@ export interface SessionInfo {
 interface NavItem {
   to: string;
   label: string;
-  group: 'overview' | 'ops' | 'reconcile' | 'masters';
+  group: 'setup' | 'gateway' | 'settlement' | 'bi';
   groupTitle: string;
   icon: string;
   exportXlsx?: string;
@@ -21,26 +21,26 @@ interface NavItem {
 }
 
 export const NAV_ITEMS: NavItem[] = [
-  { to: '/', label: 'Bảng điều khiển thanh toán', group: 'overview', groupTitle: 'Tổng quan & BI', icon: '📊', exportXlsx: '/api/v1/export/payments.xlsx', exportPdf: '/api/v1/export/payments.pdf' },
-  { to: '/bi-reports', label: 'Báo cáo BI & Dòng tiền', group: 'overview', groupTitle: 'Tổng quan & BI', icon: '📈', exportXlsx: '/api/v1/reports/bi/export.xlsx', exportPdf: '/api/v1/reports/bi/export.pdf' },
+  { to: '/', label: 'Tổng quan & Luồng 7 Bước', group: 'setup', groupTitle: '1. Thiết lập Merchant & Kênh (B1)', icon: '📊', exportXlsx: '/api/v1/export/payments.xlsx', exportPdf: '/api/v1/export/payments.pdf' },
+  { to: '/masters/merchants', label: 'Merchants & Hồ sơ KYB', group: 'setup', groupTitle: '1. Thiết lập Merchant & Kênh (B1)', icon: '🏢', exportXlsx: '/api/v1/masters/merchants/export.xlsx', exportPdf: '/api/v1/masters/merchants/export.pdf' },
+  { to: '/masters/channels', label: 'Kênh & Cổng Thanh toán', group: 'setup', groupTitle: '1. Thiết lập Merchant & Kênh (B1)', icon: '🔌', exportXlsx: '/api/v1/masters/channels/export.xlsx', exportPdf: '/api/v1/masters/channels/export.pdf' },
+  { to: '/masters/fee-schedules', label: 'Biểu phí MDR & Chiết khấu', group: 'setup', groupTitle: '1. Thiết lập Merchant & Kênh (B1)', icon: '🏷️', exportXlsx: '/api/v1/masters/fee-schedules/export.xlsx', exportPdf: '/api/v1/masters/fee-schedules/export.pdf' },
+  { to: '/masters/bank-accounts', label: 'Tài khoản NH & Escrow', group: 'setup', groupTitle: '1. Thiết lập Merchant & Kênh (B1)', icon: '🏛️', exportXlsx: '/api/v1/masters/bank-accounts/export.xlsx', exportPdf: '/api/v1/masters/bank-accounts/export.pdf' },
 
-  { to: '/payments', label: 'Giao dịch & VietQR', group: 'ops', groupTitle: 'Vận hành Thanh toán', icon: '💳', exportXlsx: '/api/v1/export/payments.xlsx', exportPdf: '/api/v1/export/payments.pdf' },
-  { to: '/refunds', label: 'Hoàn tiền (Refunds)', group: 'ops', groupTitle: 'Vận hành Thanh toán', icon: '↩️', exportXlsx: '/api/v1/refunds/export.xlsx', exportPdf: '/api/v1/refunds/export.pdf' },
-  { to: '/chargebacks', label: 'Khiếu nại (Chargebacks)', group: 'ops', groupTitle: 'Vận hành Thanh toán', icon: '🛡️', exportXlsx: '/api/v1/chargebacks/export.xlsx', exportPdf: '/api/v1/chargebacks/export.pdf' },
+  { to: '/payments', label: 'Giao dịch & Mã VietQR', group: 'gateway', groupTitle: '2. Giao dịch, QueryDR & Rủi ro (B2–B3, B5)', icon: '💳', exportXlsx: '/api/v1/export/payments.xlsx', exportPdf: '/api/v1/export/payments.pdf' },
+  { to: '/webhooks', label: 'Webhook Simulator & QueryDR', group: 'gateway', groupTitle: '2. Giao dịch, QueryDR & Rủi ro (B2–B3, B5)', icon: '🔔', exportXlsx: '/api/v1/webhooks/outbound/export.xlsx', exportPdf: '/api/v1/webhooks/outbound/export.pdf' },
+  { to: '/refunds', label: 'Hoàn tiền (Refunds)', group: 'gateway', groupTitle: '2. Giao dịch, QueryDR & Rủi ro (B2–B3, B5)', icon: '↩️', exportXlsx: '/api/v1/refunds/export.xlsx', exportPdf: '/api/v1/refunds/export.pdf' },
+  { to: '/chargebacks', label: 'Khiếu nại (Chargebacks)', group: 'gateway', groupTitle: '2. Giao dịch, QueryDR & Rủi ro (B2–B3, B5)', icon: '🛡️', exportXlsx: '/api/v1/chargebacks/export.xlsx', exportPdf: '/api/v1/chargebacks/export.pdf' },
+  { to: '/masters/reason-codes', label: 'Mã Lý do Hoàn / Tranh chấp', group: 'gateway', groupTitle: '2. Giao dịch, QueryDR & Rủi ro (B2–B3, B5)', icon: '📋', exportXlsx: '/api/v1/masters/reason-codes/export.xlsx', exportPdf: '/api/v1/masters/reason-codes/export.pdf' },
+  { to: '/masters/risk-rules', label: 'Quy tắc Kiểm soát Rủi ro', group: 'gateway', groupTitle: '2. Giao dịch, QueryDR & Rủi ro (B2–B3, B5)', icon: '⚠️', exportXlsx: '/api/v1/masters/risk-rules/export.xlsx', exportPdf: '/api/v1/masters/risk-rules/export.pdf' },
 
-  { to: '/reconcile', label: 'Đối soát Sao kê NH', group: 'reconcile', groupTitle: 'Đối soát & Quyết toán', icon: '🏦', exportXlsx: '/api/v1/reconcile/batches/export.xlsx', exportPdf: '/api/v1/reconcile/batches/export.pdf' },
-  { to: '/settlements', label: 'Quyết toán, Split & Escrow', group: 'reconcile', groupTitle: 'Đối soát & Quyết toán', icon: '💰', exportXlsx: '/api/v1/settlements/export.xlsx', exportPdf: '/api/v1/settlements/export.pdf' },
-  { to: '/fee-audit', label: 'Kiểm toán Phí Ngân hàng', group: 'reconcile', groupTitle: 'Đối soát & Quyết toán', icon: '🔍', exportXlsx: '/api/v1/fee-audit/export.xlsx', exportPdf: '/api/v1/fee-audit/export.pdf' },
-  { to: '/webhooks', label: 'Webhook Simulator & Retry', group: 'ops', groupTitle: 'Vận hành Thanh toán', icon: '🔔', exportXlsx: '/api/v1/webhooks/outbound/export.xlsx', exportPdf: '/api/v1/webhooks/outbound/export.pdf' },
+  { to: '/reconcile', label: 'Đối soát Sao kê NH', group: 'settlement', groupTitle: '3. Sổ cái Escrow & Quyết toán T+N (B4, B6)', icon: '🏦', exportXlsx: '/api/v1/reconcile/batches/export.xlsx', exportPdf: '/api/v1/reconcile/batches/export.pdf' },
+  { to: '/fee-audit', label: 'Kiểm toán Phí Ngân hàng MDR', group: 'settlement', groupTitle: '3. Sổ cái Escrow & Quyết toán T+N (B4, B6)', icon: '🔍', exportXlsx: '/api/v1/fee-audit/export.xlsx', exportPdf: '/api/v1/fee-audit/export.pdf' },
+  { to: '/settlements', label: 'Sổ cái Kép, Split & Payout T+N', group: 'settlement', groupTitle: '3. Sổ cái Escrow & Quyết toán T+N (B4, B6)', icon: '💰', exportXlsx: '/api/v1/settlements/export.xlsx', exportPdf: '/api/v1/settlements/export.pdf' },
+  { to: '/masters/settlement-schedules', label: 'Lịch Cắt phiên Quyết toán', group: 'settlement', groupTitle: '3. Sổ cái Escrow & Quyết toán T+N (B4, B6)', icon: '🗓️', exportXlsx: '/api/v1/masters/settlement-schedules/export.xlsx', exportPdf: '/api/v1/masters/settlement-schedules/export.pdf' },
+  { to: '/masters/bank-parsers', label: 'Ngân hàng & Parser Sao kê', group: 'settlement', groupTitle: '3. Sổ cái Escrow & Quyết toán T+N (B4, B6)', icon: '🧾', exportXlsx: '/api/v1/masters/bank-parsers/export.xlsx', exportPdf: '/api/v1/masters/bank-parsers/export.pdf' },
 
-  { to: '/masters/merchants', label: 'Merchants & KYB', group: 'masters', groupTitle: 'Danh mục Master Data', icon: '🏢', exportXlsx: '/api/v1/masters/merchants/export.xlsx', exportPdf: '/api/v1/masters/merchants/export.pdf' },
-  { to: '/masters/bank-accounts', label: 'Tài khoản Ngân hàng', group: 'masters', groupTitle: 'Danh mục Master Data', icon: '🏛️', exportXlsx: '/api/v1/masters/bank-accounts/export.xlsx', exportPdf: '/api/v1/masters/bank-accounts/export.pdf' },
-  { to: '/masters/channels', label: 'Kênh & Cổng Thanh toán', group: 'masters', groupTitle: 'Danh mục Master Data', icon: '🔌', exportXlsx: '/api/v1/masters/channels/export.xlsx', exportPdf: '/api/v1/masters/channels/export.pdf' },
-  { to: '/masters/fee-schedules', label: 'Biểu phí MDR & Chiết khấu', group: 'masters', groupTitle: 'Danh mục Master Data', icon: '🏷️', exportXlsx: '/api/v1/masters/fee-schedules/export.xlsx', exportPdf: '/api/v1/masters/fee-schedules/export.pdf' },
-  { to: '/masters/settlement-schedules', label: 'Lịch Cắt phiên Quyết toán', group: 'masters', groupTitle: 'Danh mục Master Data', icon: '🗓️', exportXlsx: '/api/v1/masters/settlement-schedules/export.xlsx', exportPdf: '/api/v1/masters/settlement-schedules/export.pdf' },
-  { to: '/masters/bank-parsers', label: 'Ngân hàng & Parser Sao kê', group: 'masters', groupTitle: 'Danh mục Master Data', icon: '🧾', exportXlsx: '/api/v1/masters/bank-parsers/export.xlsx', exportPdf: '/api/v1/masters/bank-parsers/export.pdf' },
-  { to: '/masters/reason-codes', label: 'Mã Lý do Hoàn / Tranh chấp', group: 'masters', groupTitle: 'Danh mục Master Data', icon: '📋', exportXlsx: '/api/v1/masters/reason-codes/export.xlsx', exportPdf: '/api/v1/masters/reason-codes/export.pdf' },
-  { to: '/masters/risk-rules', label: 'Quy tắc Kiểm soát Rủi ro', group: 'masters', groupTitle: 'Danh mục Master Data', icon: '⚠️', exportXlsx: '/api/v1/masters/risk-rules/export.xlsx', exportPdf: '/api/v1/masters/risk-rules/export.pdf' },
+  { to: '/bi-reports', label: 'Cân đối TT40 & Take Rate BI', group: 'bi', groupTitle: '4. Cân đối Escrow TT40 & Take Rate (B7)', icon: '📈', exportXlsx: '/api/v1/reports/bi/export.xlsx', exportPdf: '/api/v1/reports/bi/export.pdf' },
 ];
 
 interface LayoutShellProps {
@@ -199,10 +199,10 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
   }, [sidebarFilter]);
 
   const groups: Array<{ id: NavItem['group']; title: string }> = [
-    { id: 'overview', title: 'Tổng quan & BI' },
-    { id: 'ops', title: 'Vận hành Thanh toán' },
-    { id: 'reconcile', title: 'Đối soát & Quyết toán' },
-    { id: 'masters', title: 'Danh mục Master Data' },
+    { id: 'setup', title: '1. Merchant KYB & Kênh (B1)' },
+    { id: 'gateway', title: '2. Thanh toán & Rủi ro (B2–B3, B5)' },
+    { id: 'settlement', title: '3. Escrow & Quyết toán T+N (B4, B6)' },
+    { id: 'bi', title: '4. Cân đối TT40 & Take Rate (B7)' },
   ];
 
   const cmdMatches = useMemo(() => {

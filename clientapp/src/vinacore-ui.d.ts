@@ -47,3 +47,32 @@ export interface VinaCopilotDrawerProps {
 }
 
 export const VinaCopilotDrawer: React.FC<VinaCopilotDrawerProps>;
+
+export interface VinaWorkflowStep {
+  id?: string;
+  stepNo?: number;
+  phase?: 'input' | 'process' | 'approve' | 'finance' | 'done';
+  phaseLabel?: string;
+  title: string;
+  subtitle?: string;
+  role?: string;
+  roles?: string[];
+  count?: number | string;
+  pendingCount?: number;
+  countLabel?: string;
+  status?: 'ok' | 'warn' | 'danger';
+  tabKey?: string;
+  to?: string;
+}
+
+export interface VinaWorkflowMapProps {
+  title?: string;
+  subtitle?: string;
+  steps?: VinaWorkflowStep[];
+  activeStepId?: string | null;
+  onSelectStep?: ((step: VinaWorkflowStep) => void) | null;
+  defaultCollapsed?: boolean;
+  compact?: boolean;
+}
+
+export const VinaWorkflowMap: React.FC<VinaWorkflowMapProps>;

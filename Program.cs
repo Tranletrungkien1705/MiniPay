@@ -75,11 +75,12 @@ builder.Services.AddVinaCorePlatform(opts =>
 {
     opts.ConnectionString = ResolveConn(builder.Configuration);
     opts.SystemCode = "MiniPay";
+    opts.GeminiModel = Environment.GetEnvironmentVariable("GEMINI_MODEL") ?? VinaGeminiOpenAiClient.DefaultGeminiModel;
     opts.Persona = new VinaCopilotPersona(
         BotName: "PayOpsCopilot",
         SystemCode: "MiniPay",
         RoleTitle: "Thủ quỹ · Đối soát thanh toán · Kế toán · Admin",
-        WelcomeMessage: "Xin chào! Tôi là PayOpsCopilot — hỗ trợ tra cứu số dư Escrow, liệt kê dòng sao kê chưa khớp, tạo mã VietQR và chạy kiểm toán phí MDR (qua Thẻ Xác Nhận).",
+        WelcomeMessage: "Xin chào! Tôi là PayOpsCopilot (Gemini 3.5 Flash AI) — trợ lý Cổng Thanh toán & Escrow TT40 theo luồng 7 bước. Tôi hỗ trợ tra cứu số dư Escrow, liệt kê dòng sao kê chưa khớp, tạo mã VietQR và chạy kiểm toán phí MDR (qua Thẻ Xác Nhận).",
         SuggestedPrompts:
         [
             "Kiểm tra số dư Escrow và Rolling Reserve hiện tại",
@@ -87,7 +88,7 @@ builder.Services.AddVinaCorePlatform(opts =>
             "Tạo mã VietQR 2.500.000đ cho đơn ORD-2026 ngân hàng VCB",
             "Chạy kiểm toán phí ngân hàng MDR"
         ],
-        SystemInstruction: "Luôn đối chiếu đúng tenant OrgId, kiểm tra quyền Thủ quỹ/Đối soát/Kế toán/Admin và dùng Thẻ Xác Nhận trước mọi thao tác ghi DB.");
+        SystemInstruction: "Bạn là PayOpsCopilot vận hành trên Gemini 3.5 Flash. Luôn đối chiếu đúng tenant OrgId, kiểm tra quyền Thủ quỹ/Đối soát/Kế toán/Admin và dùng Thẻ Xác Nhận trước mọi thao tác ghi DB.");
     opts.ResolveActor = http =>
     {
         var actor = VinaCopilotEndpoints.DefaultResolveActor(http, null);
