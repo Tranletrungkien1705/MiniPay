@@ -3,11 +3,13 @@ import { Link } from 'react-router-dom';
 import { apiFetch, downloadBinary, fmtDate, fmtMoney, fmtProvider, statusBadgeInfo } from '../api/client';
 
 interface OverviewPageProps {
+  authenticated: boolean;
+  sessionLoaded: boolean;
   onFlash: (t: string, ok?: boolean) => void;
   refreshTick: number;
 }
 
-export const OverviewPage: React.FC<OverviewPageProps> = ({ onFlash, refreshTick }) => {
+export const OverviewPage: React.FC<OverviewPageProps> = ({ authenticated, sessionLoaded, onFlash, refreshTick }) => {
   const [settlement, setSettlement] = useState<any>(null);
   const [summary, setSummary] = useState<any>(null);
   const [payments, setPayments] = useState<any[]>([]);
@@ -15,6 +17,11 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onFlash, refreshTick
   const [authRequired, setAuthRequired] = useState(false);
 
   useEffect(() => {
+    if (!sessionLoaded) return;
+    if (!authenticated) {
+      setAuthRequired(true);
+      return;
+    }
     let active = true;
     (async () => {
       try {
@@ -38,7 +45,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onFlash, refreshTick
     return () => {
       active = false;
     };
-  }, [refreshTick]);
+  }, [authenticated, sessionLoaded, refreshTick]);
 
   if (authRequired) {
     return (

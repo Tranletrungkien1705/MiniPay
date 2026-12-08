@@ -65,7 +65,7 @@ function AppRoutes() {
       }}
     >
       <Routes>
-        <Route path="/" element={<OverviewPage onFlash={onFlash} refreshTick={refreshTick} />} />
+        <Route path="/" element={<OverviewPage authenticated={session?.authenticated === true} sessionLoaded={session !== null} onFlash={onFlash} refreshTick={refreshTick} />} />
         <Route path="/bi-reports" element={<BiReportsPage onFlash={onFlash} refreshTick={refreshTick} />} />
         <Route
           path="/payments"
