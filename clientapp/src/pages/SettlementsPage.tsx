@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { apiFetch, downloadBinary, fmtDate, fmtMoney, statusBadgeInfo } from '../api/client';
 import { ColumnDef, DataTablePaged } from '../components/DataTablePaged';
+import { useVinaPageExport } from '../vinacore-ui';
 
 export const SettlementsPage: React.FC<{ onFlash: (t: string, ok?: boolean) => void; refreshTick: number; onChanged: () => void }> = ({
   onFlash,
@@ -210,6 +211,24 @@ export const SettlementsPage: React.FC<{ onFlash: (t: string, ok?: boolean) => v
     }
   };
 
+  const exportMap: Record<'batches' | 'payouts' | 'ledger' | 'split' | 'escrow', { title: string; xlsx: string; pdf: string; slug: string }> = {
+    batches: { title: 'Kỳ Quyết toán T+N', xlsx: '/api/v1/settlements/export.xlsx', pdf: '/api/v1/settlements/export.pdf', slug: 'minipay-quyet-toan' },
+    payouts: { title: 'Lệnh Chi hộ NAPAS 24/7 & CITAD', xlsx: '/api/v1/payouts/export.xlsx', pdf: '/api/v1/payouts/export.pdf', slug: 'minipay-chi-ho' },
+    ledger: { title: 'Sổ cái Kép Escrow (Double-Entry)', xlsx: '/api/v1/ledger/export.xlsx', pdf: '/api/v1/ledger/export.pdf', slug: 'minipay-so-cai' },
+    split: { title: 'Chia tiền Marketplace (Split Payouts)', xlsx: '/api/v1/split-payouts/export.xlsx', pdf: '/api/v1/split-payouts/export.pdf', slug: 'minipay-split-payouts' },
+    escrow: { title: 'Ký quỹ Rolling Reserve & Escrow', xlsx: '/api/v1/escrow/reserves/export.xlsx', pdf: '/api/v1/escrow/reserves/export.pdf', slug: 'minipay-rolling-reserve' },
+  };
+  const activeExp = exportMap[subTab];
+
+  useVinaPageExport(
+    {
+      title: activeExp.title,
+      onExportExcel: () => downloadBinary(activeExp.xlsx, `${activeExp.slug}.xlsx`),
+      onExportPdf: () => downloadBinary(activeExp.pdf, `${activeExp.slug}.pdf`),
+    },
+    [subTab]
+  );
+
   return (
     <>
       <div className="card" style={{ padding: '10px 16px' }}>
@@ -248,8 +267,6 @@ export const SettlementsPage: React.FC<{ onFlash: (t: string, ok?: boolean) => v
           onPageChange={setPage}
           onPageSizeChange={(s) => { setPageSize(s); setPage(1); }}
           rowKey={(r) => r.id}
-          onExportExcel={() => downloadBinary('/api/v1/settlements/export.xlsx', 'minipay-quyet-toan.xlsx').catch((e) => onFlash(e.message, false))}
-          onExportPdf={() => downloadBinary('/api/v1/settlements/export.pdf', 'minipay-quyet-toan.pdf').catch((e) => onFlash(e.message, false))}
         />
       )}
 
@@ -265,8 +282,6 @@ export const SettlementsPage: React.FC<{ onFlash: (t: string, ok?: boolean) => v
           onPageChange={setPage}
           onPageSizeChange={(s) => { setPageSize(s); setPage(1); }}
           rowKey={(r) => r.id}
-          onExportExcel={() => downloadBinary('/api/v1/payouts/export.xlsx', 'minipay-chi-ho.xlsx').catch((e) => onFlash(e.message, false))}
-          onExportPdf={() => downloadBinary('/api/v1/payouts/export.pdf', 'minipay-chi-ho.pdf').catch((e) => onFlash(e.message, false))}
         />
       )}
 
@@ -292,8 +307,6 @@ export const SettlementsPage: React.FC<{ onFlash: (t: string, ok?: boolean) => v
             onPageChange={setPage}
             onPageSizeChange={(s) => { setPageSize(s); setPage(1); }}
             rowKey={(r) => r.id}
-            onExportExcel={() => downloadBinary('/api/v1/ledger/export.xlsx', 'minipay-so-cai.xlsx').catch((e) => onFlash(e.message, false))}
-            onExportPdf={() => downloadBinary('/api/v1/ledger/export.pdf', 'minipay-so-cai.pdf').catch((e) => onFlash(e.message, false))}
           />
         </>
       )}
@@ -337,8 +350,6 @@ export const SettlementsPage: React.FC<{ onFlash: (t: string, ok?: boolean) => v
             onPageChange={setPage}
             onPageSizeChange={(s) => { setPageSize(s); setPage(1); }}
             rowKey={(r) => r.id}
-            onExportExcel={() => downloadBinary('/api/v1/split-payouts/export.xlsx', 'minipay-split-payouts.xlsx').catch((e) => onFlash(e.message, false))}
-            onExportPdf={() => downloadBinary('/api/v1/split-payouts/export.pdf', 'minipay-split-payouts.pdf').catch((e) => onFlash(e.message, false))}
           />
         </>
       )}
@@ -423,8 +434,6 @@ export const SettlementsPage: React.FC<{ onFlash: (t: string, ok?: boolean) => v
             onPageChange={setPage}
             onPageSizeChange={(s) => { setPageSize(s); setPage(1); }}
             rowKey={(r) => r.id}
-            onExportExcel={() => downloadBinary('/api/v1/escrow/reserves/export.xlsx', 'minipay-rolling-reserve.xlsx').catch((e) => onFlash(e.message, false))}
-            onExportPdf={() => downloadBinary('/api/v1/escrow/reserves/export.pdf', 'minipay-rolling-reserve.pdf').catch((e) => onFlash(e.message, false))}
           />
         </>
       )}

@@ -70,8 +70,14 @@ public sealed class ExportService
     {
         if (Interlocked.Exchange(ref _fontInit, 1) == 0)
         {
-            if (GlobalFontSettings.FontResolver is null)
+            try
+            {
                 GlobalFontSettings.FontResolver = new MiniPayFontResolver();
+            }
+            catch (InvalidOperationException)
+            {
+                // FontResolver đã được đăng ký trước đó trên AppDomain
+            }
         }
     }
 
@@ -710,4 +716,40 @@ public sealed class ExportService
 
         return string.Join(" ", sb);
     }
+
+    public byte[] BuildCustomTableExcel(string title, string[] columns, List<List<string>> rows)
+    {
+        var headers = columns.Length > 0 ? columns : ["Dữ liệu"];
+        var objRows = rows.Select(r => headers.Select((_, i) => (object?)(i < r.Count ? r[i] : "")).ToArray());
+        return BuildGenericTableExcel(string.IsNullOrWhiteSpace(title) ? "BaoCao" : title, headers, objRows);
+    }
+
+    public byte[] BuildCustomTablePdf(string title, string[] columns, List<List<string>> rows)
+    {
+        var headers = columns.Length > 0 ? columns : ["Dữ liệu"];
+        var weights = headers.Select(h =>
+        {
+            var lower = h.ToLowerInvariant();
+            if (lower.Contains("tiền") || lower.Contains("phí") || lower.Contains("gmv") || lower.Contains("số dư") || lower.Contains("vnd")) return 1.3;
+            if (lower.Contains("nội dung") || lower.Contains("diễn giải") || lower.Contains("tên") || lower.Contains("mô tả")) return 1.8;
+            return 1.0;
+        }).ToArray();
+        var rightAlign = headers.Select(h =>
+        {
+            var lower = h.ToLowerInvariant();
+            return lower.Contains("tiền") || lower.Contains("phí") || lower.Contains("số lượng") || lower.Contains("số gd") || lower.Contains("số dư") || lower.Contains("tỷ lệ") || lower.Contains("vnd") || lower.Contains("net") || lower.Contains("gross");
+        }).ToArray();
+        var stringRows = rows.Select(r => headers.Select((_, i) => i < r.Count ? (r[i] ?? "") : "").ToArray()).ToList();
+        return BuildTablePdf(
+            string.IsNullOrWhiteSpace(title) ? "Báo cáo MiniPay" : title,
+            $"MiniPay · Tổng {rows.Count} dòng dữ liệu",
+            [],
+            headers,
+            weights,
+            rightAlign,
+            stringRows,
+            landscape: headers.Length >= 6);
+    }
 }
+
+public sealed record CustomTableExportRequest(string? Title, string? FileName, List<string>? Columns, List<List<string?>>? Rows);

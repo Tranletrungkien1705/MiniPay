@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { apiFetch, downloadBinary, fmtDate, statusBadgeInfo } from '../api/client';
+import { BackdropModal } from '../components/BackdropModal';
 import { ColumnDef, DataTablePaged } from '../components/DataTablePaged';
+import { useVinaPageExport } from '../vinacore-ui';
 
 export const WebhooksPage: React.FC<{ onFlash: (t: string, ok?: boolean) => void; refreshTick: number }> = ({
   onFlash,
@@ -45,7 +47,16 @@ export const WebhooksPage: React.FC<{ onFlash: (t: string, ok?: boolean) => void
 
   useEffect(() => {
     const t = setTimeout(() => { setPage(1); load(); }, 220);
-    return () => clearTimeout(t);
+    useVinaPageExport(
+    {
+      title: 'Nhật ký Gửi Outbound Webhook & Retry',
+      onExportExcel: () => downloadBinary('/api/v1/webhooks/outbound/export.xlsx', 'minipay-webhooks.xlsx'),
+      onExportPdf: () => downloadBinary('/api/v1/webhooks/outbound/export.pdf', 'minipay-webhooks.pdf'),
+    },
+    []
+  );
+
+  return () => clearTimeout(t);
   }, [q]);
 
   const simulateSend = async (e: React.FormEvent) => {
@@ -103,6 +114,15 @@ export const WebhooksPage: React.FC<{ onFlash: (t: string, ok?: boolean) => void
     },
   ];
 
+  useVinaPageExport(
+    {
+      title: 'Nhật ký Gửi Outbound Webhook & Retry',
+      onExportExcel: () => downloadBinary('/api/v1/webhooks/outbound/export.xlsx', 'minipay-webhooks.xlsx'),
+      onExportPdf: () => downloadBinary('/api/v1/webhooks/outbound/export.pdf', 'minipay-webhooks.pdf'),
+    },
+    []
+  );
+
   return (
     <>
       <div className="card" style={{ padding: '12px 16px' }}>
@@ -132,8 +152,6 @@ export const WebhooksPage: React.FC<{ onFlash: (t: string, ok?: boolean) => void
         onPageChange={setPage}
         onPageSizeChange={(s) => { setPageSize(s); setPage(1); }}
         rowKey={(r) => r.id}
-        onExportExcel={() => downloadBinary('/api/v1/webhooks/outbound/export.xlsx', 'minipay-webhooks.xlsx').catch((e) => onFlash(e.message, false))}
-        onExportPdf={() => downloadBinary('/api/v1/webhooks/outbound/export.pdf', 'minipay-webhooks.pdf').catch((e) => onFlash(e.message, false))}
         filters={
           <>
             <select className="select" value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }}>
@@ -155,8 +173,8 @@ export const WebhooksPage: React.FC<{ onFlash: (t: string, ok?: boolean) => void
       />
 
       {simOpen && (
-        <div className="modal-bg" onClick={() => setSimOpen(false)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <BackdropModal onClose={() => setSimOpen(false)}>
+          <div className="modal">
             <div className="modal-head">
               <h3>Mô phỏng Bắn Outbound Webhook</h3>
               <button type="button" className="btn gray xs" onClick={() => setSimOpen(false)}>Đóng</button>
@@ -202,12 +220,12 @@ export const WebhooksPage: React.FC<{ onFlash: (t: string, ok?: boolean) => void
               </div>
             </form>
           </div>
-        </div>
+        </BackdropModal>
       )}
 
       {selectedPayload && (
-        <div className="modal-bg" onClick={() => setSelectedPayload(null)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <BackdropModal onClose={() => setSelectedPayload(null)}>
+          <div className="modal">
             <div className="modal-head">
               <h3>Chi tiết Webhook <span className="txn-code">{selectedPayload.eventCode}</span></h3>
               <button type="button" className="btn gray xs" onClick={() => setSelectedPayload(null)}>Đóng</button>
@@ -235,7 +253,7 @@ export const WebhooksPage: React.FC<{ onFlash: (t: string, ok?: boolean) => void
               <button type="button" className="btn gray sm" onClick={() => setSelectedPayload(null)}>Đóng</button>
             </div>
           </div>
-        </div>
+        </BackdropModal>
       )}
     </>
   );

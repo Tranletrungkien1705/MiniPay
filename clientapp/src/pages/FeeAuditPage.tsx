@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { apiFetch, downloadBinary, fmtDate, fmtMoney } from '../api/client';
 import { ColumnDef, DataTablePaged } from '../components/DataTablePaged';
+import { useVinaPageExport } from '../vinacore-ui';
 
 export const FeeAuditPage: React.FC<{ onFlash: (t: string, ok?: boolean) => void; refreshTick: number }> = ({
   onFlash,
@@ -36,7 +37,16 @@ export const FeeAuditPage: React.FC<{ onFlash: (t: string, ok?: boolean) => void
 
   useEffect(() => {
     const t = setTimeout(() => { setPage(1); load(); }, 220);
-    return () => clearTimeout(t);
+    useVinaPageExport(
+    {
+      title: 'Kiểm toán Phí Ngân hàng & Chiết khấu Kênh (MDR)',
+      onExportExcel: () => downloadBinary('/api/v1/fee-audit/export.xlsx', 'minipay-fee-audit.xlsx'),
+      onExportPdf: () => downloadBinary('/api/v1/fee-audit/export.pdf', 'minipay-fee-audit.pdf'),
+    },
+    []
+  );
+
+  return () => clearTimeout(t);
   }, [q]);
 
   const runAudit = async () => {
@@ -99,6 +109,15 @@ export const FeeAuditPage: React.FC<{ onFlash: (t: string, ok?: boolean) => void
     },
   ];
 
+  useVinaPageExport(
+    {
+      title: 'Kiểm toán Phí Ngân hàng & Chiết khấu Kênh (MDR)',
+      onExportExcel: () => downloadBinary('/api/v1/fee-audit/export.xlsx', 'minipay-fee-audit.xlsx'),
+      onExportPdf: () => downloadBinary('/api/v1/fee-audit/export.pdf', 'minipay-fee-audit.pdf'),
+    },
+    []
+  );
+
   return (
     <>
       <div className="grid-4">
@@ -139,8 +158,6 @@ export const FeeAuditPage: React.FC<{ onFlash: (t: string, ok?: boolean) => void
         onPageChange={setPage}
         onPageSizeChange={(s) => { setPageSize(s); setPage(1); }}
         rowKey={(r) => r.id}
-        onExportExcel={() => downloadBinary('/api/v1/fee-audit/export.xlsx', 'minipay-fee-audit.xlsx').catch((e) => onFlash(e.message, false))}
-        onExportPdf={() => downloadBinary('/api/v1/fee-audit/export.pdf', 'minipay-fee-audit.pdf').catch((e) => onFlash(e.message, false))}
         filters={
           <>
             <select className="select" value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }}>

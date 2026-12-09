@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { apiFetch, downloadBinary, fmtDate, fmtMoney, statusBadgeInfo } from '../api/client';
+import { BackdropModal } from '../components/BackdropModal';
 import { ColumnDef, DataTablePaged } from '../components/DataTablePaged';
+import { useVinaPageExport } from '../vinacore-ui';
 
 export const ChargebacksPage: React.FC<{ onFlash: (t: string, ok?: boolean) => void; refreshTick: number; onChanged: () => void }> = ({
   onFlash,
@@ -68,7 +70,16 @@ export const ChargebacksPage: React.FC<{ onFlash: (t: string, ok?: boolean) => v
 
   useEffect(() => {
     const t = setTimeout(() => { setPage(1); load(); }, 220);
-    return () => clearTimeout(t);
+    useVinaPageExport(
+    {
+      title: 'Khiếu nại & Tranh chấp (Chargebacks)',
+      onExportExcel: () => downloadBinary('/api/v1/chargebacks/export.xlsx', 'minipay-chargebacks.xlsx'),
+      onExportPdf: () => downloadBinary('/api/v1/chargebacks/export.pdf', 'minipay-chargebacks.pdf'),
+    },
+    []
+  );
+
+  return () => clearTimeout(t);
   }, [q]);
 
   const submitEvidence = async (cb: any) => {
@@ -139,6 +150,15 @@ export const ChargebacksPage: React.FC<{ onFlash: (t: string, ok?: boolean) => v
     },
   ];
 
+  useVinaPageExport(
+    {
+      title: 'Khiếu nại & Tranh chấp (Chargebacks)',
+      onExportExcel: () => downloadBinary('/api/v1/chargebacks/export.xlsx', 'minipay-chargebacks.xlsx'),
+      onExportPdf: () => downloadBinary('/api/v1/chargebacks/export.pdf', 'minipay-chargebacks.pdf'),
+    },
+    []
+  );
+
   return (
     <>
       <DataTablePaged
@@ -156,8 +176,6 @@ export const ChargebacksPage: React.FC<{ onFlash: (t: string, ok?: boolean) => v
       onPageChange={setPage}
       onPageSizeChange={(s) => { setPageSize(s); setPage(1); }}
       rowKey={(r) => r.id}
-      onExportExcel={() => downloadBinary('/api/v1/chargebacks/export.xlsx', 'minipay-chargebacks.xlsx').catch((e) => onFlash(e.message, false))}
-      onExportPdf={() => downloadBinary('/api/v1/chargebacks/export.pdf', 'minipay-chargebacks.pdf').catch((e) => onFlash(e.message, false))}
       filters={
         <select className="select" value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }}>
           <option value="">Tất cả trạng thái</option>
@@ -170,8 +188,8 @@ export const ChargebacksPage: React.FC<{ onFlash: (t: string, ok?: boolean) => v
       }
     />
     {evidenceCase && (
-      <div className="drawer-bg" onClick={() => setEvidenceCase(null)}>
-        <div className="drawer" onClick={(e) => e.stopPropagation()}>
+      <BackdropModal variant="drawer" onClose={() => setEvidenceCase(null)}>
+        <div className="drawer">
           <div className="drawer-head">
             <div>
               <h2>Bộ Chứng từ Kháng cáo — <span className="txn-code">{evidenceCase.caseCode}</span></h2>
@@ -236,7 +254,7 @@ export const ChargebacksPage: React.FC<{ onFlash: (t: string, ok?: boolean) => v
             <button type="button" className="btn gray sm" onClick={() => setEvidenceCase(null)}>Đóng</button>
           </div>
         </div>
-      </div>
+      </BackdropModal>
     )}
     </>
   );

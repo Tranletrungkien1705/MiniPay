@@ -93,6 +93,59 @@ export async function downloadBinary(url: string, fallbackName: string): Promise
   URL.revokeObjectURL(objUrl);
 }
 
+export function slugifyVietnamese(input: string): string {
+  return (input || 'bao-cao')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '') || 'bao-cao';
+}
+
+export async function exportCurrentTable(
+  kind: 'xlsx' | 'pdf',
+  title: string,
+  columns: string[],
+  rows: (string | number | null | undefined)[][],
+  fileNameBase?: string
+): Promise<void> {
+  const headers: Record<string, string> = {
+    'X-Api-Key': getApiKey(),
+    'Content-Type': 'application/json',
+  };
+  const tok = getAccessToken();
+  if (tok) headers['Authorization'] = `Bearer ${tok}`;
+
+  const slug = slugifyVietnamese(fileNameBase || title);
+  const res = await fetch(`/api/v1/export/table.${kind}`, {
+    method: 'POST',
+    credentials: 'include',
+    headers,
+    body: JSON.stringify({ title, fileName: slug, columns, rows }),
+  });
+  if (!res.ok) {
+    let msg = `Không thể xuất tệp (HTTP ${res.status})`;
+    try {
+      const d = await res.json();
+      if (d?.error) msg = d.error;
+    } catch {
+      // ignore
+    }
+    throw new Error(msg);
+  }
+  const blob = await res.blob();
+  const objUrl = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = objUrl;
+  a.download = `${slug}.${kind}`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(objUrl);
+}
+
 export function fmtMoney(n: number | null | undefined): string {
   return Number(n || 0).toLocaleString('vi-VN') + ' đ';
 }

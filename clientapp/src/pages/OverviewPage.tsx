@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { apiFetch, downloadBinary, fmtDate, fmtMoney, fmtProvider, statusBadgeInfo } from '../api/client';
-import { VinaWorkflowMap, VinaWorkflowStep } from '../vinacore-ui';
+import { apiFetch, exportCurrentTable, fmtDate, fmtMoney, fmtProvider, statusBadgeInfo } from '../api/client';
+import { useVinaPageExport, VinaWorkflowMap, VinaWorkflowStep } from '../vinacore-ui';
 
 interface OverviewPageProps {
   authenticated: boolean;
@@ -156,6 +156,55 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ authenticated, sessi
   const escrowSumBuckets = (bi?.availableBalance || 0) + (bi?.reserveBalance || 0) + (bi?.disputeHoldBalance || 0);
   const escrowVariance = (bi?.escrowBalance || 0) - escrowSumBuckets;
 
+  useVinaPageExport(
+    !authRequired
+      ? {
+          title: 'Tổng quan Cổng Thanh toán & Cân đối Escrow TT40',
+          onExportExcel: () => {
+            const rows = payments.map((p: any) => [
+              p.txnRef || '',
+              p.orderId || '',
+              fmtProvider(p.provider),
+              p.bankCode || '—',
+              p.orderInfo || '',
+              Number(p.amount || 0),
+              Number((p.platformFeeAmount || 0) + (p.vatOnFeeAmount || 0)),
+              statusBadgeInfo(p.status).label,
+              fmtDate(p.createdAt),
+            ]);
+            return exportCurrentTable(
+              'xlsx',
+              'Tổng quan Cổng Thanh toán & Cân đối Escrow TT40',
+              ['Mã GD', 'Mã đơn', 'Kênh', 'Ngân hàng', 'Nội dung', 'Số tiền (VND)', 'Phí MDR + VAT (VND)', 'Trạng thái', 'Thời gian'],
+              rows,
+              'minipay-tong-quan-escrow-tt40'
+            );
+          },
+          onExportPdf: () => {
+            const rows = payments.map((p: any) => [
+              p.txnRef || '',
+              p.orderId || '',
+              fmtProvider(p.provider),
+              p.bankCode || '—',
+              p.orderInfo || '',
+              fmtMoney(p.amount),
+              fmtMoney((p.platformFeeAmount || 0) + (p.vatOnFeeAmount || 0)),
+              statusBadgeInfo(p.status).label,
+              fmtDate(p.createdAt),
+            ]);
+            return exportCurrentTable(
+              'pdf',
+              'Tổng quan Cổng Thanh toán & Cân đối Escrow TT40',
+              ['Mã GD', 'Mã đơn', 'Kênh', 'NH', 'Nội dung', 'Số tiền', 'Phí MDR', 'Trạng thái', 'Thời gian'],
+              rows,
+              'minipay-tong-quan-escrow-tt40'
+            );
+          },
+        }
+      : null,
+    [authRequired, payments]
+  );
+
   return (
     <>
       <VinaWorkflowMap
@@ -294,20 +343,6 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ authenticated, sessi
         <div className="card-header">
           <h3 className="card-title">Giao dịch Thanh toán Gần nhất</h3>
           <div className="row">
-            <button
-              type="button"
-              className="btn ghost sm"
-              onClick={() => downloadBinary('/api/v1/export/payments.xlsx', 'minipay-giao-dich.xlsx').catch((e) => onFlash(e.message, false))}
-            >
-              Xuất Excel (.xlsx)
-            </button>
-            <button
-              type="button"
-              className="btn ghost sm"
-              onClick={() => downloadBinary('/api/v1/export/payments.pdf', 'minipay-giao-dich.pdf').catch((e) => onFlash(e.message, false))}
-            >
-              In / Tải PDF
-            </button>
             <Link to="/payments" className="btn sm">Quản lý toàn bộ →</Link>
           </div>
         </div>

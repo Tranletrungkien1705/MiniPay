@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { apiFetch, downloadBinary, fmtMoney, statusBadgeInfo } from '../api/client';
+import { BackdropModal } from '../components/BackdropModal';
 import { ColumnDef, DataTablePaged } from '../components/DataTablePaged';
+import { useVinaPageExport } from '../vinacore-ui';
 
 export type MasterKey =
   | 'merchants'
@@ -322,7 +324,16 @@ export const MastersPage: React.FC<{ masterKey: MasterKey; onFlash: (t: string, 
 
   useEffect(() => {
     const t = setTimeout(() => { setPage(1); load(); }, 220);
-    return () => clearTimeout(t);
+    useVinaPageExport(
+    {
+      title: spec.title,
+      onExportExcel: () => downloadBinary(`${spec.endpoint}/export.xlsx`, `minipay-${masterKey}.xlsx`),
+      onExportPdf: () => downloadBinary(`${spec.endpoint}/export.pdf`, `minipay-${masterKey}.pdf`),
+    },
+    [masterKey, spec]
+  );
+
+  return () => clearTimeout(t);
   }, [q]);
 
   const openModal = (row?: any) => {
@@ -397,6 +408,15 @@ export const MastersPage: React.FC<{ masterKey: MasterKey; onFlash: (t: string, 
     },
   ];
 
+  useVinaPageExport(
+    {
+      title: spec.title,
+      onExportExcel: () => downloadBinary(`${spec.endpoint}/export.xlsx`, `minipay-${masterKey}.xlsx`),
+      onExportPdf: () => downloadBinary(`${spec.endpoint}/export.pdf`, `minipay-${masterKey}.pdf`),
+    },
+    [masterKey, spec]
+  );
+
   return (
     <>
       <DataTablePaged
@@ -414,8 +434,6 @@ export const MastersPage: React.FC<{ masterKey: MasterKey; onFlash: (t: string, 
         onPageChange={setPage}
         onPageSizeChange={(s) => { setPageSize(s); setPage(1); }}
         rowKey={(r) => r.id}
-        onExportExcel={() => downloadBinary(`${spec.endpoint}/export.xlsx`, `minipay-${masterKey}.xlsx`).catch((e) => onFlash(e.message, false))}
-        onExportPdf={() => downloadBinary(`${spec.endpoint}/export.pdf`, `minipay-${masterKey}.pdf`).catch((e) => onFlash(e.message, false))}
         filters={
           spec.filterOptions && (
             <select className="select" value={filterVal} onChange={(e) => { setFilterVal(e.target.value); setPage(1); }}>
@@ -432,8 +450,8 @@ export const MastersPage: React.FC<{ masterKey: MasterKey; onFlash: (t: string, 
       />
 
       {modalOpen && (
-        <div className="modal-bg" onClick={() => setModalOpen(false)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <BackdropModal onClose={() => setModalOpen(false)}>
+          <div className="modal">
             <div className="modal-head">
               <h3>{editing ? 'Cập nhật Bản ghi' : 'Thêm mới Bản ghi'}</h3>
               <button type="button" className="btn gray xs" onClick={() => setModalOpen(false)}>Đóng</button>
@@ -480,7 +498,7 @@ export const MastersPage: React.FC<{ masterKey: MasterKey; onFlash: (t: string, 
               </div>
             </form>
           </div>
-        </div>
+        </BackdropModal>
       )}
     </>
   );

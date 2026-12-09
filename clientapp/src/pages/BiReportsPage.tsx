@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { apiFetch, downloadBinary, fmtMoney } from '../api/client';
+import { useVinaPageExport } from '../vinacore-ui';
 
 export const BiReportsPage: React.FC<{ onFlash: (t: string, ok?: boolean) => void; refreshTick: number }> = ({
   onFlash,
@@ -15,6 +16,15 @@ export const BiReportsPage: React.FC<{ onFlash: (t: string, ok?: boolean) => voi
       .catch((e) => onFlash(e.message, false))
       .finally(() => setLoading(false));
   }, [refreshTick]);
+
+  useVinaPageExport(
+    {
+      title: 'Báo cáo Quản trị Dòng tiền, Phí MDR & Sức khỏe Kênh (BI)',
+      onExportExcel: () => downloadBinary('/api/v1/reports/bi/export.xlsx', 'minipay-bi-cashflow.xlsx'),
+      onExportPdf: () => downloadBinary('/api/v1/reports/bi/export.pdf', 'minipay-bi-cashflow.pdf'),
+    },
+    []
+  );
 
   if (loading && !bi) {
     return <div className="card">Đang tổng hợp dữ liệu phân tích BI &amp; Dòng tiền...</div>;
@@ -37,22 +47,6 @@ export const BiReportsPage: React.FC<{ onFlash: (t: string, ok?: boolean) => voi
             <div className="muted">
               Đối chiếu Gross Volume vs Net Settled sau phí MDR/VAT · Tỷ lệ hoàn &amp; Chargeback · Tuổi nợ quyết toán &amp; đối soát
             </div>
-          </div>
-          <div className="row">
-            <button
-              type="button"
-              className="btn ghost sm"
-              onClick={() => downloadBinary('/api/v1/reports/bi/export.xlsx', 'minipay-bi-cashflow.xlsx').catch((e) => onFlash(e.message, false))}
-            >
-              Xuất Excel (.xlsx)
-            </button>
-            <button
-              type="button"
-              className="btn ghost sm"
-              onClick={() => downloadBinary('/api/v1/reports/bi/export.pdf', 'minipay-bi-cashflow.pdf').catch((e) => onFlash(e.message, false))}
-            >
-              In / Tải PDF
-            </button>
           </div>
         </div>
 

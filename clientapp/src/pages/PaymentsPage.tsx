@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { apiFetch, downloadBinary, fmtDate, fmtMoney, fmtProvider, statusBadgeInfo } from '../api/client';
+import { BackdropModal } from '../components/BackdropModal';
 import { DataTablePaged, ColumnDef } from '../components/DataTablePaged';
 import { VietQrCard } from '../components/VietQrModal';
+import { useVinaPageExport } from '../vinacore-ui';
 
 interface PaymentsPageProps {
   onFlash: (t: string, ok?: boolean) => void;
@@ -216,6 +218,15 @@ export const PaymentsPage: React.FC<PaymentsPageProps> = ({
   const curPay = detail?.payment;
   const stepIdx = curPay ? STATE_STEPS.indexOf(curPay.status) : -1;
 
+  useVinaPageExport(
+    {
+      title: 'Danh sách Giao dịch & Mã VietQR',
+      onExportExcel: () => downloadBinary(`/api/v1/export/payments.xlsx?status=${encodeURIComponent(status)}&provider=${encodeURIComponent(provider)}`, 'minipay-giao-dich.xlsx'),
+      onExportPdf: () => downloadBinary(`/api/v1/export/payments.pdf?status=${encodeURIComponent(status)}&provider=${encodeURIComponent(provider)}`, 'minipay-giao-dich.pdf'),
+    },
+    [status, provider]
+  );
+
   return (
     <>
       <DataTablePaged
@@ -234,8 +245,6 @@ export const PaymentsPage: React.FC<PaymentsPageProps> = ({
         onPageSizeChange={(s) => { setPageSize(s); setPage(1); }}
         onRowClick={openDetail}
         rowKey={(r) => r.id}
-        onExportExcel={() => downloadBinary(`/api/v1/export/payments.xlsx?status=${status}&provider=${provider}`, 'minipay-giao-dich.xlsx').catch((e) => onFlash(e.message, false))}
-        onExportPdf={() => downloadBinary(`/api/v1/export/payments.pdf?status=${status}&provider=${provider}`, 'minipay-giao-dich.pdf').catch((e) => onFlash(e.message, false))}
         filters={
           <>
             <select className="select" value={status} onChange={(e) => { const v = e.target.value; setStatus(v); setPage(1); setSearchParams(v ? { status: v } : {}); }}>
@@ -270,8 +279,8 @@ export const PaymentsPage: React.FC<PaymentsPageProps> = ({
       />
 
       {curPay && (
-        <div className="drawer-bg" onClick={() => setDetail(null)}>
-          <div className="drawer" onClick={(e) => e.stopPropagation()}>
+        <BackdropModal variant="drawer" onClose={() => setDetail(null)}>
+          <div className="drawer">
             <div className="drawer-head">
               <div>
                 <h2>Chi tiết Giao dịch <span className="txn-code">{curPay.txnRef}</span></h2>
@@ -371,12 +380,12 @@ export const PaymentsPage: React.FC<PaymentsPageProps> = ({
               )}
             </div>
           </div>
-        </div>
+        </BackdropModal>
       )}
 
       {createOpen && (
-        <div className="modal-bg" onClick={() => setCreateOpen(false)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <BackdropModal onClose={() => setCreateOpen(false)}>
+          <div className="modal">
             <div className="modal-head">
               <h3>Tạo Yêu cầu Thanh toán &amp; Sinh VietQR EMVCo CRC16</h3>
               <button type="button" className="btn gray xs" onClick={() => setCreateOpen(false)}>Đóng</button>
@@ -441,7 +450,7 @@ export const PaymentsPage: React.FC<PaymentsPageProps> = ({
               </div>
             </form>
           </div>
-        </div>
+        </BackdropModal>
       )}
     </>
   );

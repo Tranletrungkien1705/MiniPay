@@ -58,9 +58,33 @@ public class AuthEndpointTests
             Assert.Equal(HttpStatusCode.OK, sess.StatusCode);
             var json = await sess.Content.ReadFromJsonAsync<JsonElement>();
             Assert.False(json.GetProperty("authenticated").GetBoolean());
+            Assert.Equal("/api/auth/sso/login", json.GetProperty("ssoLoginUrl").GetString());
 
             var logout = await client.PostAsync("/api/auth/logout", null);
             Assert.Equal(HttpStatusCode.OK, logout.StatusCode);
+        }
+        finally
+        {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            if (File.Exists(dbFile)) File.Delete(dbFile);
+        }
+    }
+
+    [Fact]
+    public async Task SsoLogin_RedirectsToMiniSsoAuthorize_WithPkceAndClientId()
+    {
+        var dbFile = Path.Combine(Path.GetTempPath(), $"minipay_sso_{Guid.NewGuid():N}.db");
+        try
+        {
+            await using var factory = CreateFactory(dbFile);
+            using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+            var resp = await client.GetAsync("/api/auth/sso/login?returnTo=/payments");
+            Assert.Equal(HttpStatusCode.Redirect, resp.StatusCode);
+            var loc = resp.Headers.Location?.ToString() ?? "";
+            Assert.Contains("/oauth/authorize", loc);
+            Assert.Contains("client_id=vinacore-fleet-sso", loc);
+            Assert.Contains("code_challenge_method=S256", loc);
         }
         finally
         {

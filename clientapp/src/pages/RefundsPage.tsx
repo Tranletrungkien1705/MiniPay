@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { apiFetch, downloadBinary, fmtDate, fmtMoney, statusBadgeInfo } from '../api/client';
+import { BackdropModal } from '../components/BackdropModal';
 import { ColumnDef, DataTablePaged } from '../components/DataTablePaged';
+import { useVinaPageExport } from '../vinacore-ui';
 
 export const RefundsPage: React.FC<{ onFlash: (t: string, ok?: boolean) => void; refreshTick: number; onChanged: () => void }> = ({
   onFlash,
@@ -46,7 +48,16 @@ export const RefundsPage: React.FC<{ onFlash: (t: string, ok?: boolean) => void;
 
   useEffect(() => {
     const t = setTimeout(() => { setPage(1); load(); }, 220);
-    return () => clearTimeout(t);
+    useVinaPageExport(
+    {
+      title: 'Hoàn tiền Toàn phần & Một phần',
+      onExportExcel: () => downloadBinary('/api/v1/refunds/export.xlsx', 'minipay-hoan-tien.xlsx'),
+      onExportPdf: () => downloadBinary('/api/v1/refunds/export.pdf', 'minipay-hoan-tien.pdf'),
+    },
+    []
+  );
+
+  return () => clearTimeout(t);
   }, [q]);
 
   const openCreateModal = async () => {
@@ -140,6 +151,15 @@ export const RefundsPage: React.FC<{ onFlash: (t: string, ok?: boolean) => void;
     },
   ];
 
+  useVinaPageExport(
+    {
+      title: 'Hoàn tiền Toàn phần & Một phần',
+      onExportExcel: () => downloadBinary('/api/v1/refunds/export.xlsx', 'minipay-hoan-tien.xlsx'),
+      onExportPdf: () => downloadBinary('/api/v1/refunds/export.pdf', 'minipay-hoan-tien.pdf'),
+    },
+    []
+  );
+
   return (
     <>
       <DataTablePaged
@@ -157,8 +177,6 @@ export const RefundsPage: React.FC<{ onFlash: (t: string, ok?: boolean) => void;
         onPageChange={setPage}
         onPageSizeChange={(s) => { setPageSize(s); setPage(1); }}
         rowKey={(r) => r.id}
-        onExportExcel={() => downloadBinary('/api/v1/refunds/export.xlsx', 'minipay-hoan-tien.xlsx').catch((e) => onFlash(e.message, false))}
-        onExportPdf={() => downloadBinary('/api/v1/refunds/export.pdf', 'minipay-hoan-tien.pdf').catch((e) => onFlash(e.message, false))}
         filters={
           <select className="select" value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }}>
             <option value="">Tất cả trạng thái</option>
@@ -176,8 +194,8 @@ export const RefundsPage: React.FC<{ onFlash: (t: string, ok?: boolean) => void;
       />
 
       {createOpen && (
-        <div className="modal-bg" onClick={() => setCreateOpen(false)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <BackdropModal onClose={() => setCreateOpen(false)}>
+          <div className="modal">
             <div className="modal-head">
               <h3>Tạo Yêu cầu Hoàn tiền (Maker)</h3>
               <button type="button" className="btn gray xs" onClick={() => setCreateOpen(false)}>Đóng</button>
@@ -227,7 +245,7 @@ export const RefundsPage: React.FC<{ onFlash: (t: string, ok?: boolean) => void;
               </div>
             </form>
           </div>
-        </div>
+        </BackdropModal>
       )}
     </>
   );

@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
 import { apiFetch, getAccessToken } from './api/client';
 import { LayoutShell, SessionInfo } from './components/LayoutShell';
-import { VinaCopilotDrawer } from './vinacore-ui';
+import { VinaCopilotDrawer, VinaPageExportProvider } from './vinacore-ui';
 import { OverviewPage } from './pages/OverviewPage';
 import { BiReportsPage } from './pages/BiReportsPage';
 import { PaymentsPage } from './pages/PaymentsPage';
@@ -47,6 +47,14 @@ function AppRoutes() {
   }, []);
 
   useEffect(() => {
+    const sp = new URLSearchParams(window.location.search);
+    const err = sp.get('sso_error');
+    if (err) {
+      setFlash({ text: decodeURIComponent(err), ok: false });
+      sp.delete('sso_error');
+      const qs = sp.toString();
+      window.history.replaceState({}, '', `${window.location.pathname}${qs ? `?${qs}` : ''}${window.location.hash}`);
+    }
     loadSession();
   }, [loadSession]);
 
@@ -115,6 +123,7 @@ function AppRoutes() {
         roleLabel={session?.roles?.length ? session.roles.join(', ') : 'Thủ quỹ · Đối soát · Admin'}
         providerLabel="Gemini 3.5 Flash"
         authToken={getAccessToken() || null}
+        ssoLoginUrl={session?.ssoLoginUrl || '/api/auth/sso/login'}
         suggestedPrompts={[
           'Kiểm tra số dư Escrow và Rolling Reserve hiện tại',
           'Liệt kê các dòng sao kê ngân hàng chưa khớp đối soát',
@@ -131,7 +140,9 @@ function AppRoutes() {
 export default function App() {
   return (
     <BrowserRouter>
-      <AppRoutes />
+      <VinaPageExportProvider>
+        <AppRoutes />
+      </VinaPageExportProvider>
     </BrowserRouter>
   );
 }

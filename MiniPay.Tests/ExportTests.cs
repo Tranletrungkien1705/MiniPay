@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Text;
 using System.Text.Encodings.Web;
@@ -148,6 +149,23 @@ public class ExportTests
 
             var missingResp = await client.GetAsync("/api/v1/export/payments/999999/receipt.pdf");
             Assert.Equal(HttpStatusCode.NotFound, missingResp.StatusCode);
+
+            var customPayload = new
+            {
+                title = "Tổng quan Cổng Thanh toán & Escrow TT40",
+                fileName = "minipay-tong-quan-escrow-tt40",
+                columns = new[] { "Mã GD", "Kênh", "Số tiền (VND)", "Trạng thái" },
+                rows = new[] { new[] { "TXN-001", "VietQR", "2500000", "Đã thanh toán" } }
+            };
+            var tblXlsx = await client.PostAsJsonAsync("/api/v1/export/table.xlsx", customPayload);
+            Assert.Equal(HttpStatusCode.OK, tblXlsx.StatusCode);
+            var tblXlsxBytes = await tblXlsx.Content.ReadAsByteArrayAsync();
+            Assert.True(tblXlsxBytes.Length > 4 && tblXlsxBytes[0] == (byte)'P' && tblXlsxBytes[1] == (byte)'K');
+
+            var tblPdf = await client.PostAsJsonAsync("/api/v1/export/table.pdf", customPayload);
+            Assert.Equal(HttpStatusCode.OK, tblPdf.StatusCode);
+            var tblPdfBytes = await tblPdf.Content.ReadAsByteArrayAsync();
+            Assert.StartsWith("%PDF-", Encoding.ASCII.GetString(tblPdfBytes, 0, Math.Min(8, tblPdfBytes.Length)));
         }
         finally
         {

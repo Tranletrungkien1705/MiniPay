@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { apiFetch, downloadBinary, fmtDate, fmtMoney, statusBadgeInfo } from '../api/client';
+import { BackdropModal } from '../components/BackdropModal';
+import { useVinaPageExport } from '../vinacore-ui';
 
 interface ReconcilePageProps {
   onFlash: (t: string, ok?: boolean) => void;
@@ -128,6 +130,15 @@ export const ReconcilePage: React.FC<ReconcilePageProps> = ({
   const safePage = Math.min(page, totalPages);
   const pagedBatches = batches.slice((safePage - 1) * pageSize, safePage * pageSize);
 
+  useVinaPageExport(
+    {
+      title: 'Đối soát Sao kê Ngân hàng',
+      onExportExcel: () => downloadBinary('/api/v1/reconcile/batches/export.xlsx', 'minipay-doi-soat.xlsx'),
+      onExportPdf: () => downloadBinary('/api/v1/reconcile/batches/export.pdf', 'minipay-doi-soat.pdf'),
+    },
+    []
+  );
+
   return (
     <>
       <div className="card">
@@ -149,20 +160,6 @@ export const ReconcilePage: React.FC<ReconcilePageProps> = ({
             </select>
           </div>
           <div className="row">
-            <button
-              type="button"
-              className="btn ghost sm"
-              onClick={() => downloadBinary('/api/v1/reconcile/batches/export.xlsx', 'minipay-doi-soat.xlsx').catch((e) => onFlash(e.message, false))}
-            >
-              Xuất Excel (.xlsx)
-            </button>
-            <button
-              type="button"
-              className="btn ghost sm"
-              onClick={() => downloadBinary('/api/v1/reconcile/batches/export.pdf', 'minipay-doi-soat.pdf').catch((e) => onFlash(e.message, false))}
-            >
-              In / Tải PDF
-            </button>
             <button type="button" className="btn sm" onClick={() => setUploadOpen(true)}>
               + Nạp Sao kê (.xlsx / .csv / JSON)
             </button>
@@ -230,8 +227,8 @@ export const ReconcilePage: React.FC<ReconcilePageProps> = ({
       </div>
 
       {selectedBatch && (
-        <div className="drawer-bg" onClick={() => setSelectedBatch(null)}>
-          <div className="drawer" style={{ width: 'min(780px, 96vw)' }} onClick={(e) => e.stopPropagation()}>
+        <BackdropModal variant="drawer" onClose={() => setSelectedBatch(null)}>
+          <div className="drawer" style={{ width: 'min(780px, 96vw)' }}>
             <div className="drawer-head">
               <div>
                 <h2>Đợt đối soát <span className="txn-code">{selectedBatch.batchCode}</span></h2>
@@ -287,12 +284,12 @@ export const ReconcilePage: React.FC<ReconcilePageProps> = ({
               <button type="button" className="btn sm" onClick={() => setSelectedBatch(null)}>Đóng</button>
             </div>
           </div>
-        </div>
+        </BackdropModal>
       )}
 
       {uploadOpen && (
-        <div className="modal-bg" onClick={() => setUploadOpen(false)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <BackdropModal onClose={() => setUploadOpen(false)}>
+          <div className="modal">
             <div className="modal-head">
               <h3>Nạp Sao kê Ngân hàng (.xlsx / .csv / JSON)</h3>
               <button type="button" className="btn gray xs" onClick={() => setUploadOpen(false)}>Đóng</button>
@@ -337,7 +334,7 @@ export const ReconcilePage: React.FC<ReconcilePageProps> = ({
               </div>
             </form>
           </div>
-        </div>
+        </BackdropModal>
       )}
     </>
   );

@@ -23,8 +23,6 @@ interface DataTablePagedProps<T> {
   actions?: React.ReactNode;
   onPageChange: (page: number) => void;
   onPageSizeChange: (pageSize: number) => void;
-  onExportExcel?: () => void;
-  onExportPdf?: () => void;
   onRowClick?: (row: T) => void;
   emptyText?: string;
   rowKey: (row: T, index: number) => string | number;
@@ -46,15 +44,13 @@ export function DataTablePaged<T>({
   actions,
   onPageChange,
   onPageSizeChange,
-  onExportExcel,
-  onExportPdf,
   onRowClick,
   emptyText = 'Không có dữ liệu phù hợp.',
   rowKey,
 }: DataTablePagedProps<T>) {
   return (
     <div className="card">
-      {(title || onSearchChange || filters || actions || onExportExcel || onExportPdf) && (
+      {(title || onSearchChange || filters || actions) && (
         <div className="card-header">
           <div className="row">
             {title && <h3 className="card-title">{title}</h3>}
@@ -70,19 +66,7 @@ export function DataTablePaged<T>({
             )}
             {filters}
           </div>
-          <div className="row">
-            {onExportExcel && (
-              <button type="button" className="btn ghost sm" onClick={onExportExcel}>
-                Xuất Excel (.xlsx)
-              </button>
-            )}
-            {onExportPdf && (
-              <button type="button" className="btn ghost sm" onClick={onExportPdf}>
-                In / Tải PDF
-              </button>
-            )}
-            {actions}
-          </div>
+          {actions && <div className="row">{actions}</div>}
         </div>
       )}
 
