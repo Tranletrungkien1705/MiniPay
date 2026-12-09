@@ -47,13 +47,13 @@ public static class MasterAndBiEndpoints
             {
                 Name = dto.Name.Trim(),
                 MerchantCode = string.IsNullOrWhiteSpace(dto.MerchantCode) ? $"MC-{Random.Shared.Next(1000, 9999)}" : dto.MerchantCode.Trim(),
-                LegalName = dto.LegalName?.Trim() ?? dto.Name.Trim(),
-                TradeName = dto.TradeName?.Trim() ?? dto.Name.Trim(),
+                LegalName = string.IsNullOrWhiteSpace(dto.LegalName) ? dto.Name.Trim() : dto.LegalName.Trim(),
+                TradeName = string.IsNullOrWhiteSpace(dto.TradeName) ? dto.Name.Trim() : dto.TradeName.Trim(),
                 TaxCode = dto.TaxCode.Trim(),
-                BusinessLicenseNo = dto.BusinessLicenseNo?.Trim() ?? dto.TaxCode.Trim(),
-                MccCode = dto.MccCode?.Trim() ?? "5999",
-                RepresentativeName = dto.RepresentativeName?.Trim() ?? "Đại diện pháp luật",
-                RepresentativeIdNo = dto.RepresentativeIdNo?.Trim() ?? "***0001",
+                BusinessLicenseNo = string.IsNullOrWhiteSpace(dto.BusinessLicenseNo) ? dto.TaxCode.Trim() : dto.BusinessLicenseNo.Trim(),
+                MccCode = string.IsNullOrWhiteSpace(dto.MccCode) ? "5999" : dto.MccCode.Trim(),
+                RepresentativeName = string.IsNullOrWhiteSpace(dto.RepresentativeName) ? "Đại diện pháp luật" : dto.RepresentativeName.Trim(),
+                RepresentativeIdNo = string.IsNullOrWhiteSpace(dto.RepresentativeIdNo) ? "***0001" : dto.RepresentativeIdNo.Trim(),
                 KybStatus = Enum.TryParse<KybStatus>(dto.KybStatus, true, out var ks) ? ks : KybStatus.Pending,
                 RiskTier = Enum.TryParse<RiskTier>(dto.RiskTier, true, out var rt) ? rt : RiskTier.Low,
                 SettlementScheduleId = dto.SettlementScheduleId,
@@ -75,12 +75,13 @@ public static class MasterAndBiEndpoints
             var org = await db.Orgs.FirstOrDefaultAsync(o => o.Id == id);
             if (org is null) return Results.NotFound(new { error = "Không tìm thấy Merchant." });
             org.Name = string.IsNullOrWhiteSpace(dto.Name) ? org.Name : dto.Name.Trim();
-            org.LegalName = dto.LegalName?.Trim() ?? org.LegalName;
-            org.TradeName = dto.TradeName?.Trim() ?? org.TradeName;
-            org.TaxCode = dto.TaxCode?.Trim() ?? org.TaxCode;
-            org.BusinessLicenseNo = dto.BusinessLicenseNo?.Trim() ?? org.BusinessLicenseNo;
-            org.MccCode = dto.MccCode?.Trim() ?? org.MccCode;
-            org.RepresentativeName = dto.RepresentativeName?.Trim() ?? org.RepresentativeName;
+            org.LegalName = string.IsNullOrWhiteSpace(dto.LegalName) ? org.LegalName : dto.LegalName.Trim();
+            org.TradeName = string.IsNullOrWhiteSpace(dto.TradeName) ? org.TradeName : dto.TradeName.Trim();
+            org.TaxCode = string.IsNullOrWhiteSpace(dto.TaxCode) ? org.TaxCode : dto.TaxCode.Trim();
+            org.BusinessLicenseNo = string.IsNullOrWhiteSpace(dto.BusinessLicenseNo) ? org.BusinessLicenseNo : dto.BusinessLicenseNo.Trim();
+            org.MccCode = string.IsNullOrWhiteSpace(dto.MccCode) ? org.MccCode : dto.MccCode.Trim();
+            org.RepresentativeName = string.IsNullOrWhiteSpace(dto.RepresentativeName) ? org.RepresentativeName : dto.RepresentativeName.Trim();
+            org.RepresentativeIdNo = string.IsNullOrWhiteSpace(dto.RepresentativeIdNo) ? org.RepresentativeIdNo : dto.RepresentativeIdNo.Trim();
             if (Enum.TryParse<KybStatus>(dto.KybStatus, true, out var ks)) org.KybStatus = ks;
             if (Enum.TryParse<RiskTier>(dto.RiskTier, true, out var rt)) org.RiskTier = rt;
             org.SettlementScheduleId = dto.SettlementScheduleId ?? org.SettlementScheduleId;
