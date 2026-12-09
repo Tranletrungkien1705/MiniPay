@@ -105,7 +105,14 @@ body {
   display: flex; flex-direction: column; position: sticky; top: 56px; height: calc(100vh - 56px);
   transition: width .18s ease, min-width .18s ease; z-index: 20;
 }
-.vc-sidebar.collapsed { width: 58px; min-width: 58px; }
+.vc-sidebar.collapsed {
+  width: 0; min-width: 0; padding: 0; border: 0; overflow: hidden; opacity: 0; pointer-events: none;
+}
+.vc-nav-group-btn {
+  width: 100%; display: flex; justify-content: space-between; align-items: center;
+  background: transparent; border: 0; cursor: pointer; font-family: inherit; text-align: left;
+}
+.vc-nav-group-btn:hover { color: var(--brand); }
 .vc-sidebar-head { padding: 11px 14px; border-bottom: 1px solid #f1f5f9; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .vc-sidebar-title { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--brand); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .vc-collapse-btn { border: 1px solid var(--border); background: #fff; color: var(--brand); width: 28px; height: 28px; border-radius: 7px; display: grid; place-items: center; cursor: pointer; flex-shrink: 0; }
@@ -278,6 +285,10 @@ svg { max-width: 100%; height: auto; }
 }
 @media (max-width: 1024px) {
   .vc-mobile-toggle { display: inline-flex; }
+  .vc-desktop-toggle { display: none; }
+  .vc-sidebar.collapsed {
+    width: min(290px, 84vw); padding: 0; border-right: 1px solid var(--border); overflow: visible; opacity: 1; pointer-events: auto;
+  }
   .vc-sidebar {
     position: fixed; top: 0; left: 0; bottom: 0;
     width: min(290px, 84vw); min-width: 0; height: 100dvh; z-index: 1200;

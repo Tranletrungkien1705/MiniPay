@@ -53,8 +53,21 @@ interface LayoutShellProps {
   onFlash: (text: string, ok?: boolean) => void;
   onQuickCreatePay: () => void;
   onQuickUploadStatement: () => void;
+  ssoError?: string;
   children: React.ReactNode;
 }
+
+// Chỉ các màn hình dạng bảng / báo cáo / chứng từ mới hiển thị nút xuất Excel/PDF.
+const EXPORT_ROUTES = [
+  '/payments',
+  '/refunds',
+  '/chargebacks',
+  '/reconcile',
+  '/settlements',
+  '/fee-audit',
+  '/bi-reports',
+  '/masters/',
+];
 
 export const LayoutShell: React.FC<LayoutShellProps> = ({
   session,
@@ -63,12 +76,13 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
   onFlash,
   onQuickCreatePay,
   onQuickUploadStatement,
+  ssoError = '',
   children,
 }) => {
   const location = useLocation();
   const navigate = useNavigate();
   const { exportConfig } = useVinaPageExportContext();
-  const [collapsed, setCollapsed] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [sidebarFilter, setSidebarFilter] = useState('');
   const [cmdOpen, setCmdOpen] = useState(false);
@@ -81,9 +95,24 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
     [location.pathname]
   );
 
+  const [openGroups, setOpenGroups] = useState<string[]>(() => [currentNav.group]);
+  const sessionChecked = session !== null;
+
   useEffect(() => {
     setMobileNavOpen(false);
-  }, [location.pathname]);
+    setOpenGroups((prev) => (prev.includes(currentNav.group) ? prev : [...prev, currentNav.group]));
+  }, [location.pathname, currentNav.group]);
+
+  useEffect(() => {
+    if (sidebarFilter.trim()) setOpenGroups(['setup', 'gateway', 'settlement', 'bi']);
+  }, [sidebarFilter]);
+
+  useEffect(() => {
+    if (sessionChecked && !session?.authenticated && !ssoError) {
+      const base = session?.ssoLoginUrl || '/api/auth/sso/login';
+      window.location.assign(`${base}?returnTo=${encodeURIComponent(window.location.pathname + window.location.search)}`);
+    }
+  }, [sessionChecked, session, ssoError]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -109,6 +138,10 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
     const returnTo = `${location.pathname}${location.search || ''}` || '/';
     window.location.href = `${loginBase}?returnTo=${encodeURIComponent(returnTo)}`;
   };
+
+  const exportAllowed = EXPORT_ROUTES.some((p) => location.pathname.startsWith(p));
+  const canExcel = exportAllowed && !!exportConfig?.onExportExcel;
+  const canPdf = exportAllowed && !!exportConfig?.onExportPdf;
 
   const handleScreenExport = async (type: 'xlsx' | 'pdf') => {
     if (exportBusy) return;
@@ -173,6 +206,38 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
     ? `${session.tenant ? `[${session.tenant}] ` : ''}${session.name || session.email || 'Tài khoản'}`
     : 'Đăng nhập MiniSSO';
 
+  if (!sessionChecked || (!session?.authenticated && !ssoError)) {
+    return (
+      <div style={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', background: '#0f172a', color: '#e2e8f0', padding: 24, textAlign: 'center' }}>
+        <span>Đang đồng bộ phiên đăng nhập tập trung MiniSSO...</span>
+      </div>
+    );
+  }
+
+  if (!session?.authenticated) {
+    return (
+      <div style={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', background: '#0f172a', padding: 16 }}>
+        <div className="card" style={{ maxWidth: 520, width: '100%', padding: '28px 26px', textAlign: 'center', marginBottom: 0 }}>
+          <div style={{ fontSize: 12, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--brand)' }}>
+            MiniPay · Cổng Thanh toán &amp; Escrow TT40
+          </div>
+          <h2 style={{ margin: '8px 0 10px', fontSize: 20 }}>Xác thực tập trung qua MiniSSO (OAuth2 / OIDC)</h2>
+          <div className="flash err" style={{ textAlign: 'left' }}>
+            <span>{ssoError}</span>
+          </div>
+          <div className="row" style={{ justifyContent: 'center', gap: 10 }}>
+            <button type="button" className="btn" onClick={startSsoLogin}>
+              Đăng nhập tập trung qua MiniSSO
+            </button>
+            <a className="btn ghost" href="https://minisso.onrender.com/register" target="_blank" rel="noreferrer">
+              Đăng ký tài khoản mới
+            </a>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="vc-shell">
       <header className="vc-topbar">
@@ -184,6 +249,15 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
             aria-label="Mở menu"
           >
             ☰
+          </button>
+          <button
+            type="button"
+            className="vc-top-btn vc-desktop-toggle"
+            onClick={() => setSidebarCollapsed((v) => !v)}
+            aria-label="Thu gọn / mở rộng menu"
+            title="Thu gọn / mở rộng menu"
+          >
+            {sidebarCollapsed ? '☰' : '⇄'}
           </button>
           <Link to="/" className="vc-brand">
             <div className="vc-brand-mark" aria-hidden="true">
@@ -206,30 +280,6 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
         </div>
 
         <div className="vc-top-right">
-          {session?.authenticated && (
-            <>
-              <button
-                type="button"
-                className="vc-top-btn"
-                id="btnTopExportXlsx"
-                disabled={!!exportBusy || !exportConfig?.onExportExcel}
-                onClick={() => handleScreenExport('xlsx')}
-                title={`Xuất Excel (.xlsx) · ${exportConfig?.title || currentNav.label}`}
-              >
-                {exportBusy === 'xlsx' ? 'Đang xuất...' : 'Xuất Excel (.xlsx)'}
-              </button>
-              <button
-                type="button"
-                className="vc-top-btn"
-                id="btnTopExportPdf"
-                disabled={!!exportBusy || !exportConfig?.onExportPdf}
-                onClick={() => handleScreenExport('pdf')}
-                title={`In / Tải PDF · ${exportConfig?.title || currentNav.label}`}
-              >
-                {exportBusy === 'pdf' ? 'Đang tạo...' : 'In / Tải PDF'}
-              </button>
-            </>
-          )}
           <button
             type="button"
             className="vc-top-btn"
@@ -259,7 +309,7 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
         {mobileNavOpen && (
           <div className="mobile-nav-backdrop" onClick={() => setMobileNavOpen(false)} />
         )}
-        <aside className={`vc-sidebar ${collapsed ? 'collapsed' : ''} ${mobileNavOpen ? 'mobile-open' : ''}`}>
+        <aside className={`vc-sidebar ${sidebarCollapsed ? 'collapsed' : ''} ${mobileNavOpen ? 'mobile-open' : ''}`}>
           <div className="vc-sidebar-head">
             <span className="vc-sidebar-title">Điều hướng nghiệp vụ</span>
             <button
@@ -267,11 +317,11 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
               className="vc-collapse-btn"
               onClick={() => {
                 if (window.innerWidth <= 1024) setMobileNavOpen(false);
-                else setCollapsed((c) => !c);
+                else setSidebarCollapsed((c) => !c);
               }}
               aria-label="Thu gọn menu"
             >
-              {collapsed ? '→' : '←'}
+              {sidebarCollapsed ? '☰' : '⇄'}
             </button>
           </div>
           <div className="vc-sidebar-search">
@@ -286,10 +336,21 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
             {groups.map((grp) => {
               const items = filteredNav.filter((i) => i.group === grp.id);
               if (items.length === 0) return null;
+              const isOpen = !!sidebarFilter.trim() || openGroups.includes(grp.id);
               return (
                 <div key={grp.id}>
-                  <div className="vc-nav-group-label">{grp.title}</div>
-                  {items.map((item) => (
+                  <button
+                    type="button"
+                    className="vc-nav-group-label vc-nav-group-btn"
+                    aria-expanded={isOpen}
+                    onClick={() =>
+                      setOpenGroups((prev) => (prev.includes(grp.id) ? prev.filter((g) => g !== grp.id) : [...prev, grp.id]))
+                    }
+                  >
+                    <span>{grp.title}</span>
+                    <span aria-hidden="true">{isOpen ? '▾' : '▸'}</span>
+                  </button>
+                  {isOpen && items.map((item) => (
                     <NavLink
                       key={item.to}
                       to={item.to}
@@ -322,6 +383,16 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
                 <strong>{currentNav.label}</strong>
               </div>
               <div className="row">
+                {canExcel && (
+                  <button type="button" className="btn ghost sm" disabled={!!exportBusy} onClick={() => handleScreenExport('xlsx')}>
+                    {exportBusy === 'xlsx' ? 'Đang xuất...' : 'Xuất Excel (.xlsx)'}
+                  </button>
+                )}
+                {canPdf && (
+                  <button type="button" className="btn ghost sm" disabled={!!exportBusy} onClick={() => handleScreenExport('pdf')}>
+                    {exportBusy === 'pdf' ? 'Đang tạo...' : 'In / Tải PDF'}
+                  </button>
+                )}
                 <button type="button" className="btn gray sm" onClick={onQuickUploadStatement}>
                   + Nạp sao kê NH
                 </button>
@@ -346,41 +417,7 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
               </div>
             )}
 
-            {session === null ? (
-              <div className="card" style={{ textAlign: 'center', padding: 36 }}>
-                <span className="muted">Đang kiểm tra phiên đăng nhập tập trung MiniSSO...</span>
-              </div>
-            ) : !session.authenticated ? (
-              <div className="card" style={{ maxWidth: 640, margin: '28px auto', padding: '28px 26px', textAlign: 'center' }}>
-                <div style={{ fontSize: 12, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--brand)' }}>
-                  MiniPay · Cổng Thanh toán &amp; Escrow TT40
-                </div>
-                <h2 style={{ margin: '8px 0 10px', fontSize: 20 }}>Xác thực tập trung qua MiniSSO (OAuth2 / OIDC)</h2>
-                <p className="muted" style={{ marginBottom: 18 }}>
-                  Đăng nhập một lần qua MiniSSO để truy cập giao dịch VietQR/VNPay/MoMo, sổ cái Escrow, đối soát sao kê ngân hàng và xuất Excel/PDF theo màn hình.
-                </p>
-                <div className="row" style={{ justifyContent: 'center', gap: 10 }}>
-                  <button type="button" className="btn" onClick={startSsoLogin}>
-                    Đăng nhập tập trung qua MiniSSO
-                  </button>
-                  <a
-                    className="btn ghost"
-                    href={`${ssoAuthority}/register`}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    Đăng ký tài khoản mới (Lần đầu)
-                  </a>
-                </div>
-                <div style={{ marginTop: 14 }}>
-                  <a href={ssoPortalUrl} target="_blank" rel="noreferrer" className="muted" style={{ textDecoration: 'underline' }}>
-                    ← Quay lại Cổng 39 Ứng dụng VinaCore
-                  </a>
-                </div>
-              </div>
-            ) : (
-              children
-            )}
+            {children}
           </div>
         </main>
       </div>

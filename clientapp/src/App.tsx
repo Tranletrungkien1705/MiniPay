@@ -18,6 +18,7 @@ function AppRoutes() {
   const navigate = useNavigate();
   const [session, setSession] = useState<SessionInfo | null>(null);
   const [flash, setFlash] = useState<{ text: string; ok: boolean } | null>(null);
+  const [ssoError, setSsoError] = useState('');
   const [refreshTick, setRefreshTick] = useState(0);
   const [createPaySig, setCreatePaySig] = useState(0);
   const [uploadRecSig, setUploadRecSig] = useState(0);
@@ -50,7 +51,7 @@ function AppRoutes() {
     const sp = new URLSearchParams(window.location.search);
     const err = sp.get('sso_error');
     if (err) {
-      setFlash({ text: decodeURIComponent(err), ok: false });
+      setSsoError(err);
       sp.delete('sso_error');
       const qs = sp.toString();
       window.history.replaceState({}, '', `${window.location.pathname}${qs ? `?${qs}` : ''}${window.location.hash}`);
@@ -65,6 +66,7 @@ function AppRoutes() {
       session={session}
       onSessionChange={loadSession}
       flash={flash}
+      ssoError={ssoError}
       onFlash={onFlash}
       onQuickCreatePay={() => {
         navigate('/payments');
