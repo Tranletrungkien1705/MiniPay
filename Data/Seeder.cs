@@ -6,6 +6,13 @@ namespace MiniPay.Data;
 
 public static class Seeder
 {
+    /// <summary>Webhook URL của merchant đọc từ biến môi trường (không hardcode host). Thiếu env → null (merchant chưa cấu hình webhook).</summary>
+    private static string? WebhookTarget(string envKey)
+    {
+        var v = Environment.GetEnvironmentVariable(envKey);
+        return string.IsNullOrWhiteSpace(v) ? null : v.Trim();
+    }
+
     public static async Task SeedAsync(AppDbContext db)
     {
         var createdNow = await db.Database.EnsureCreatedAsync();
@@ -95,7 +102,7 @@ public static class Seeder
                     ReserveHoldDays = 30,
                     DailyPayInLimit = 3_000_000_000,
                     DailyPayoutLimit = 1_500_000_000,
-                    WebhookUrl = "https://dropshipopsvn.onrender.com/api/webhooks/pay"
+                    WebhookUrl = WebhookTarget("PAY_WEBHOOK_URL_DROPSHIP")
                 },
                 new Org
                 {
@@ -116,7 +123,7 @@ public static class Seeder
                     ReserveHoldDays = 45,
                     DailyPayInLimit = 10_000_000_000,
                     DailyPayoutLimit = 5_000_000_000,
-                    WebhookUrl = "https://minishowroom.onrender.com/api/webhooks/pay"
+                    WebhookUrl = WebhookTarget("PAY_WEBHOOK_URL_SHOWROOM")
                 }
             );
             await db.SaveChangesAsync();
@@ -519,8 +526,8 @@ public static class Seeder
         if (!await db.OutboundWebhookLogs.AnyAsync())
         {
             db.OutboundWebhookLogs.AddRange(
-                new OutboundWebhookLog { OrgId = orgId, EventCode = "WH-20261208-001", EventType = "payment.paid", RefId = "TXN-HYD-202601", TargetUrl = "https://minishowroom.onrender.com/api/webhooks/pay", PayloadJson = "{\"event\":\"payment.paid\",\"txnRef\":\"TXN-HYD-202601\",\"amount\":4850000,\"status\":\"Paid\"}", Signature = "sha256=9f4a21c8e70422b18d3e81c92a4f50d9f1b2c3d4e5f60718293a4b5c6d7e8f90", AttemptCount = 1, MaxAttempts = 5, Status = "Delivered", HttpStatusCode = 200, LatencyMs = 42, ResponseBody = "{\"received\":true}", CreatedAt = now.AddHours(-12), LastAttemptAt = now.AddHours(-12) },
-                new OutboundWebhookLog { OrgId = orgId, EventCode = "WH-20261208-002", EventType = "payout.succeeded", RefId = "PO-20261206-001", TargetUrl = "https://dropshipopsvn.onrender.com/api/webhooks/pay", PayloadJson = "{\"event\":\"payout.succeeded\",\"payoutCode\":\"PO-20261206-001\",\"amount\":143509305}", Signature = "sha256=4b882a7c12d9e0f44123abcd5678ef901234abcd5678ef901234abcd5678ef90", AttemptCount = 3, MaxAttempts = 5, Status = "Retrying", HttpStatusCode = 504, LatencyMs = 5012, ResponseBody = "Gateway Timeout (504)", NextRetryAt = now.AddMinutes(10), CreatedAt = now.AddHours(-2), LastAttemptAt = now.AddMinutes(-5) },
+                new OutboundWebhookLog { OrgId = orgId, EventCode = "WH-20261208-001", EventType = "payment.paid", RefId = "TXN-HYD-202601", TargetUrl = WebhookTarget("PAY_WEBHOOK_URL_SHOWROOM") ?? "", PayloadJson = "{\"event\":\"payment.paid\",\"txnRef\":\"TXN-HYD-202601\",\"amount\":4850000,\"status\":\"Paid\"}", Signature = "sha256=9f4a21c8e70422b18d3e81c92a4f50d9f1b2c3d4e5f60718293a4b5c6d7e8f90", AttemptCount = 1, MaxAttempts = 5, Status = "Delivered", HttpStatusCode = 200, LatencyMs = 42, ResponseBody = "{\"received\":true}", CreatedAt = now.AddHours(-12), LastAttemptAt = now.AddHours(-12) },
+                new OutboundWebhookLog { OrgId = orgId, EventCode = "WH-20261208-002", EventType = "payout.succeeded", RefId = "PO-20261206-001", TargetUrl = WebhookTarget("PAY_WEBHOOK_URL_DROPSHIP") ?? "", PayloadJson = "{\"event\":\"payout.succeeded\",\"payoutCode\":\"PO-20261206-001\",\"amount\":143509305}", Signature = "sha256=4b882a7c12d9e0f44123abcd5678ef901234abcd5678ef901234abcd5678ef90", AttemptCount = 3, MaxAttempts = 5, Status = "Retrying", HttpStatusCode = 504, LatencyMs = 5012, ResponseBody = "Gateway Timeout (504)", NextRetryAt = now.AddMinutes(10), CreatedAt = now.AddHours(-2), LastAttemptAt = now.AddMinutes(-5) },
                 new OutboundWebhookLog { OrgId = orgId, EventCode = "WH-20261208-003", EventType = "refund.completed", RefId = "RF-202612-002", TargetUrl = "https://merchant.demo.vn/webhooks/minipay", PayloadJson = "{\"event\":\"refund.completed\",\"refundCode\":\"RF-202612-002\",\"amount\":5600000}", Signature = "sha256=7c11e39a00bb44112233445566778899aabbccddeeff00112233445566778899", AttemptCount = 2, MaxAttempts = 5, Status = "Failed", HttpStatusCode = 500, LatencyMs = 310, ResponseBody = "{\"error\":\"downstream db busy\"}", NextRetryAt = now.AddMinutes(2), CreatedAt = now.AddHours(-4), LastAttemptAt = now.AddMinutes(-18) },
                 new OutboundWebhookLog { OrgId = orgId, EventCode = "WH-20261208-004", EventType = "chargeback.opened", RefId = "CB-202612-001", TargetUrl = "https://merchant.demo.vn/webhooks/minipay", PayloadJson = "{\"event\":\"chargeback.opened\",\"caseCode\":\"CB-202612-001\",\"disputeAmount\":30000000}", Signature = "sha256=1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f809", AttemptCount = 1, MaxAttempts = 5, Status = "Delivered", HttpStatusCode = 200, LatencyMs = 65, ResponseBody = "{\"ok\":true}", CreatedAt = now.AddDays(-1), LastAttemptAt = now.AddDays(-1) }
             );

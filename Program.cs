@@ -44,7 +44,8 @@ builder.Services.AddScoped<ReconcileService>();
 builder.Services.AddSingleton<ExportService>();
 
 // SSO chung: tin token MiniSSO (OIDC RS256).
-var ssoAuthority = Environment.GetEnvironmentVariable("SSO_AUTHORITY") ?? "https://minisso.onrender.com";
+var ssoAuthority = Environment.GetEnvironmentVariable("SSO_AUTHORITY")
+    ?? throw new InvalidOperationException("Missing required environment variable SSO_AUTHORITY (MiniSSO base URL).");
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(o =>
 {
     o.Authority = ssoAuthority;
@@ -161,7 +162,7 @@ app.MapGet("/api/whoami", (ClaimsPrincipal u) => Results.Ok(new
 })).RequireAuthorization();
 
 // SSO chung: OIDC Authorization Code + PKCE (vinacore-fleet-sso) qua MiniSSO + cookie HttpOnly
-var ssoClientSecret = Environment.GetEnvironmentVariable("SSO_CLIENT_SECRET") ?? "service-secret-demo";
+var ssoClientSecret = Environment.GetEnvironmentVariable("SSO_CLIENT_SECRET") ?? string.Empty;
 app.MapVinaSsoAuthEndpoints(o =>
 {
     o.Authority = ssoAuthority;
