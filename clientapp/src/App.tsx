@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
 import { apiFetch, getAccessToken } from './api/client';
 import { LayoutShell, SessionInfo } from './components/LayoutShell';
-import { VinaCopilotDrawer, VinaPageExportProvider } from './vinacore-ui';
+import { VinaAppRail, VinaCopilotDrawer, VinaPageExportProvider } from './vinacore-ui';
 import { OverviewPage } from './pages/OverviewPage';
 import { BiReportsPage } from './pages/BiReportsPage';
 import { PaymentsPage } from './pages/PaymentsPage';
@@ -62,6 +62,9 @@ function AppRoutes() {
   const bump = () => setRefreshTick((x) => x + 1);
 
   return (
+    <div style={{ display: 'flex', flexDirection: 'row', minHeight: '100vh' }}>
+    <VinaAppRail activeKey="ACC" />
+    <div style={{ flex: 1, minWidth: 0 }}>
     <LayoutShell
       session={session}
       onSessionChange={loadSession}
@@ -136,6 +139,8 @@ function AppRoutes() {
         onActionConfirmed={bump}
       />
     </LayoutShell>
+    </div>
+    </div>
   );
 }
 
