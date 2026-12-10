@@ -24,26 +24,26 @@ interface NavItem {
 }
 
 export const NAV_ITEMS: NavItem[] = [
-  { to: '/', label: 'Tổng quan & Luồng 7 Bước', group: 'setup', groupTitle: '1. Thiết lập Merchant & Kênh (B1)', icon: '📊' },
-  { to: '/masters/merchants', label: 'Merchants & Hồ sơ KYB', group: 'setup', groupTitle: '1. Thiết lập Merchant & Kênh (B1)', icon: '🏢' },
-  { to: '/masters/channels', label: 'Kênh & Cổng Thanh toán', group: 'setup', groupTitle: '1. Thiết lập Merchant & Kênh (B1)', icon: '🔌' },
-  { to: '/masters/fee-schedules', label: 'Biểu phí MDR & Chiết khấu', group: 'setup', groupTitle: '1. Thiết lập Merchant & Kênh (B1)', icon: '🏷️' },
-  { to: '/masters/bank-accounts', label: 'Tài khoản NH & Escrow', group: 'setup', groupTitle: '1. Thiết lập Merchant & Kênh (B1)', icon: '🏛️' },
+  { to: '/', label: 'Tổng quan', group: 'setup', groupTitle: 'Thiết lập đối tác & kênh', icon: '📊' },
+  { to: '/masters/merchants', label: 'Đối tác & hồ sơ xác minh', group: 'setup', groupTitle: 'Thiết lập đối tác & kênh', icon: '🏢' },
+  { to: '/masters/channels', label: 'Kênh & Cổng Thanh toán', group: 'setup', groupTitle: 'Thiết lập đối tác & kênh', icon: '🔌' },
+  { to: '/masters/fee-schedules', label: 'Biểu phí & chiết khấu', group: 'setup', groupTitle: 'Thiết lập đối tác & kênh', icon: '🏷️' },
+  { to: '/masters/bank-accounts', label: 'Tài khoản NH & Escrow', group: 'setup', groupTitle: 'Thiết lập đối tác & kênh', icon: '🏛️' },
 
-  { to: '/payments', label: 'Giao dịch & Mã VietQR', group: 'gateway', groupTitle: '2. Giao dịch, QueryDR & Rủi ro (B2–B3, B5)', icon: '💳' },
-  { to: '/webhooks', label: 'Webhook Simulator & QueryDR', group: 'gateway', groupTitle: '2. Giao dịch, QueryDR & Rủi ro (B2–B3, B5)', icon: '🔔' },
-  { to: '/refunds', label: 'Hoàn tiền (Refunds)', group: 'gateway', groupTitle: '2. Giao dịch, QueryDR & Rủi ro (B2–B3, B5)', icon: '↩️' },
-  { to: '/chargebacks', label: 'Khiếu nại (Chargebacks)', group: 'gateway', groupTitle: '2. Giao dịch, QueryDR & Rủi ro (B2–B3, B5)', icon: '🛡️' },
-  { to: '/masters/reason-codes', label: 'Mã Lý do Hoàn / Tranh chấp', group: 'gateway', groupTitle: '2. Giao dịch, QueryDR & Rủi ro (B2–B3, B5)', icon: '📋' },
-  { to: '/masters/risk-rules', label: 'Quy tắc Kiểm soát Rủi ro', group: 'gateway', groupTitle: '2. Giao dịch, QueryDR & Rủi ro (B2–B3, B5)', icon: '⚠️' },
+  { to: '/payments', label: 'Giao dịch & Mã VietQR', group: 'gateway', groupTitle: 'Giao dịch & rủi ro', icon: '💳' },
+  { to: '/webhooks', label: 'Thông báo giao dịch & tra cứu trạng thái', group: 'gateway', groupTitle: 'Giao dịch & rủi ro', icon: '🔔' },
+  { to: '/refunds', label: 'Hoàn tiền', group: 'gateway', groupTitle: 'Giao dịch & rủi ro', icon: '↩️' },
+  { to: '/chargebacks', label: 'Khiếu nại & tranh chấp', group: 'gateway', groupTitle: 'Giao dịch & rủi ro', icon: '🛡️' },
+  { to: '/masters/reason-codes', label: 'Mã Lý do Hoàn / Tranh chấp', group: 'gateway', groupTitle: 'Giao dịch & rủi ro', icon: '📋' },
+  { to: '/masters/risk-rules', label: 'Quy tắc Kiểm soát Rủi ro', group: 'gateway', groupTitle: 'Giao dịch & rủi ro', icon: '⚠️' },
 
-  { to: '/reconcile', label: 'Đối soát Sao kê NH', group: 'settlement', groupTitle: '3. Sổ cái Escrow & Quyết toán T+N (B4, B6)', icon: '🏦' },
-  { to: '/fee-audit', label: 'Kiểm toán Phí Ngân hàng MDR', group: 'settlement', groupTitle: '3. Sổ cái Escrow & Quyết toán T+N (B4, B6)', icon: '🔍' },
-  { to: '/settlements', label: 'Sổ cái Kép, Split & Payout T+N', group: 'settlement', groupTitle: '3. Sổ cái Escrow & Quyết toán T+N (B4, B6)', icon: '💰' },
-  { to: '/masters/settlement-schedules', label: 'Lịch Cắt phiên Quyết toán', group: 'settlement', groupTitle: '3. Sổ cái Escrow & Quyết toán T+N (B4, B6)', icon: '🗓️' },
-  { to: '/masters/bank-parsers', label: 'Ngân hàng & Parser Sao kê', group: 'settlement', groupTitle: '3. Sổ cái Escrow & Quyết toán T+N (B4, B6)', icon: '🧾' },
+  { to: '/reconcile', label: 'Đối soát Sao kê NH', group: 'settlement', groupTitle: 'Đối soát & quyết toán', icon: '🏦' },
+  { to: '/fee-audit', label: 'Kiểm tra phí ngân hàng', group: 'settlement', groupTitle: 'Đối soát & quyết toán', icon: '🔍' },
+  { to: '/settlements', label: 'Sổ cái & chi trả cho đối tác', group: 'settlement', groupTitle: 'Đối soát & quyết toán', icon: '💰' },
+  { to: '/masters/settlement-schedules', label: 'Lịch Cắt phiên Quyết toán', group: 'settlement', groupTitle: 'Đối soát & quyết toán', icon: '🗓️' },
+  { to: '/masters/bank-parsers', label: 'Ngân hàng & mẫu đọc sao kê', group: 'settlement', groupTitle: 'Đối soát & quyết toán', icon: '🧾' },
 
-  { to: '/bi-reports', label: 'Cân đối TT40 & Take Rate BI', group: 'bi', groupTitle: '4. Cân đối Escrow TT40 & Take Rate (B7)', icon: '📈' },
+  { to: '/bi-reports', label: 'Báo cáo cân đối & doanh thu', group: 'bi', groupTitle: 'Báo cáo & phân tích', icon: '📈' },
 ];
 
 interface LayoutShellProps {
@@ -95,13 +95,12 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
     [location.pathname]
   );
 
-  const [openGroups, setOpenGroups] = useState<string[]>(() => [currentNav.group]);
+  const [openGroups, setOpenGroups] = useState<string[]>([]); // mặc định đóng hết
   const sessionChecked = session !== null;
 
   useEffect(() => {
     setMobileNavOpen(false);
-    setOpenGroups((prev) => (prev.includes(currentNav.group) ? prev : [...prev, currentNav.group]));
-  }, [location.pathname, currentNav.group]);
+  }, [location.pathname]);
 
   useEffect(() => {
     if (sidebarFilter.trim()) setOpenGroups(['setup', 'gateway', 'settlement', 'bi']);
@@ -190,10 +189,10 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
   }, [sidebarFilter]);
 
   const groups: Array<{ id: NavItem['group']; title: string }> = [
-    { id: 'setup', title: '1. Merchant KYB & Kênh (B1)' },
-    { id: 'gateway', title: '2. Thanh toán & Rủi ro (B2–B3, B5)' },
-    { id: 'settlement', title: '3. Escrow & Quyết toán T+N (B4, B6)' },
-    { id: 'bi', title: '4. Cân đối TT40 & Take Rate (B7)' },
+    { id: 'setup', title: 'Thiết lập đối tác & kênh' },
+    { id: 'gateway', title: 'Giao dịch & rủi ro' },
+    { id: 'settlement', title: 'Đối soát & quyết toán' },
+    { id: 'bi', title: 'Báo cáo & phân tích' },
   ];
 
   const cmdMatches = useMemo(() => {
@@ -437,7 +436,7 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
                 autoFocus
                 value={cmdQuery}
                 onChange={(e) => setCmdQuery(e.target.value)}
-                placeholder="Gõ tên màn hình (vd: Hoàn tiền, Merchants, BI, Đối soát...)"
+                placeholder="Gõ tên màn hình (vd: Hoàn tiền, Đối tác, Báo cáo, Đối soát...)"
               />
               <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                 {cmdMatches.map((m) => (
