@@ -1,7 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { apiFetch, setAccessToken } from '../api/client';
-import { useVinaPageExportContext } from '../vinacore-ui';
+import {
+  useVinaPageExportContext,
+  VinaAppSwitcherButton,
+  VinaLanguageSwitcher,
+  VinaNotifBell,
+  VinaRowDetailHost,
+} from '../vinacore-ui';
 import { BackdropModal } from './BackdropModal';
 
 export interface SessionInfo {
@@ -95,16 +101,12 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
     [location.pathname]
   );
 
-  const [openGroups, setOpenGroups] = useState<string[]>([]); // mặc định đóng hết
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
   const sessionChecked = session !== null;
 
   useEffect(() => {
     setMobileNavOpen(false);
   }, [location.pathname]);
-
-  useEffect(() => {
-    if (sidebarFilter.trim()) setOpenGroups(['setup', 'gateway', 'settlement', 'bi']);
-  }, [sidebarFilter]);
 
   useEffect(() => {
     if (sessionChecked && !session?.authenticated && !ssoError) {
@@ -239,25 +241,32 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
 
   return (
     <div className="vc-shell">
+      <VinaRowDetailHost />
       <header className="vc-topbar">
-        <div className="row" style={{ gap: 8, flexWrap: 'nowrap' }}>
+        <div className="vc-topbar-left">
           <button
             type="button"
             className="vc-mobile-toggle"
             onClick={() => setMobileNavOpen((v) => !v)}
             aria-label="Mở menu"
+            aria-expanded={mobileNavOpen}
           >
             ☰
           </button>
           <button
             type="button"
-            className="vc-top-btn vc-desktop-toggle"
+            className="vc-tb-btn vc-tb-icon vc-desktop-toggle"
             onClick={() => setSidebarCollapsed((v) => !v)}
-            aria-label="Thu gọn / mở rộng menu"
-            title="Thu gọn / mở rộng menu"
+            aria-label={sidebarCollapsed ? 'Mở rộng menu trái' : 'Thu gọn menu trái'}
+            title={sidebarCollapsed ? 'Mở rộng menu trái' : 'Thu gọn menu trái'}
           >
-            {sidebarCollapsed ? '☰' : '⇄'}
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <rect width="18" height="18" x="3" y="3" rx="2" />
+              <path d="M9 3v18" />
+              {sidebarCollapsed ? <path d="m14 9 3 3-3 3" /> : <path d="m16 15-3-3 3-3" />}
+            </svg>
           </button>
+          <VinaAppSwitcherButton />
           <Link to="/" className="vc-brand">
             <div className="vc-brand-mark" aria-hidden="true">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
@@ -265,7 +274,7 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
                 <line x1="2" y1="10" x2="22" y2="10" />
               </svg>
             </div>
-            <div>
+            <div style={{ minWidth: 0 }}>
               <div className="vc-brand-name">MiniPay</div>
               <div className="vc-brand-sub">Cổng Thanh Toán &amp; Đối Soát</div>
             </div>
@@ -281,20 +290,22 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
         <div className="vc-top-right">
           <button
             type="button"
-            className="vc-top-btn"
+            className="vc-top-btn vc-cmd-trigger"
             onClick={() => { setCmdQuery(''); setCmdOpen(true); }}
             title="Tìm nhanh (Ctrl+K)"
           >
             <span>Tìm nhanh</span>
             <span className="vc-kbd">Ctrl+K</span>
           </button>
+          <VinaNotifBell />
+          <VinaLanguageSwitcher />
           <button
             type="button"
-            className="vc-top-btn"
+            className="vc-top-btn vc-account-btn"
             onClick={() => (session?.authenticated ? setAccountModalOpen(true) : startSsoLogin())}
             title={session?.authenticated ? (session.email || session.name || 'Tài khoản MiniSSO') : 'Đăng nhập tập trung qua MiniSSO'}
           >
-            {accountLabel}
+            <span className="vc-account-label">{accountLabel}</span>
           </button>
           {session?.authenticated && (
             <button type="button" className="vc-top-btn" onClick={doLogout}>
@@ -335,19 +346,23 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
             {groups.map((grp) => {
               const items = filteredNav.filter((i) => i.group === grp.id);
               if (items.length === 0) return null;
-              const isOpen = !!sidebarFilter.trim() || openGroups.includes(grp.id);
+              const isOpen = Boolean(sidebarFilter.trim()) || Boolean(openGroups[grp.id]);
               return (
-                <div key={grp.id}>
+                <div key={grp.id} className="vc-nav-group">
                   <button
                     type="button"
                     className="vc-nav-group-label vc-nav-group-btn"
                     aria-expanded={isOpen}
                     onClick={() =>
-                      setOpenGroups((prev) => (prev.includes(grp.id) ? prev.filter((g) => g !== grp.id) : [...prev, grp.id]))
+                      setOpenGroups((prev) => ({ ...prev, [grp.id]: !prev[grp.id] }))
                     }
                   >
                     <span>{grp.title}</span>
-                    <span aria-hidden="true">{isOpen ? '▾' : '▸'}</span>
+                    <span className="vc-nav-group-chev" aria-hidden="true">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                        {isOpen ? <path d="m6 9 6 6 6-6" /> : <path d="m9 18 6-6-6-6" />}
+                      </svg>
+                    </span>
                   </button>
                   {isOpen && items.map((item) => (
                     <NavLink

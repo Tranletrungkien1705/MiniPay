@@ -29,7 +29,19 @@ export interface VinaCopilotDrawerProps {
 }
 
 export const VinaCopilotDrawer: React.FC<VinaCopilotDrawerProps>;
-export const VinaAppRail: React.FC<{ activeKey?: string; userInitial?: string; onAvatarClick?: (() => void) | null }>;
+export const VinaAppSwitcherButton: React.FC;
+export const VinaNotifBell: React.FC;
+export const VinaRowDetailHost: React.FC;
+export const VinaI18nProvider: React.FC<{ children: React.ReactNode }>;
+export const VinaLanguageSwitcher: React.FC<{ style?: React.CSSProperties | null }>;
+export function useVinaI18n(): {
+  lang: string;
+  languages: string[];
+  setLang: (nextLang: string) => void;
+  t: (key: string, fallback?: string, vars?: Record<string, unknown> | null) => string;
+  config: Record<string, string>;
+  refreshI18n: () => Promise<void>;
+};
 
 export interface VinaWorkflowStep {
   id?: string;
