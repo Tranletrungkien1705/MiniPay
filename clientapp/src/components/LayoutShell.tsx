@@ -129,7 +129,7 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  const ssoAuthority = session?.ssoAuthority || 'https://minisso.onrender.com';
+  const ssoAuthority = session?.ssoAuthority || 'https://minisso-pw2f.onrender.com';
   const ssoPortalUrl = session?.ssoPortalUrl || `${ssoAuthority}/portal`;
 
   const startSsoLogin = () => {
@@ -228,7 +228,7 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
             <button type="button" className="btn" onClick={startSsoLogin}>
               Đăng nhập tập trung qua MiniSSO
             </button>
-            <a className="btn ghost" href="https://minisso.onrender.com/register" target="_blank" rel="noreferrer">
+            <a className="btn ghost" href="https://minisso-pw2f.onrender.com/register" target="_blank" rel="noreferrer">
               Đăng ký tài khoản mới
             </a>
           </div>
