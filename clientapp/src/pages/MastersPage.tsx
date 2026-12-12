@@ -325,16 +325,7 @@ export const MastersPage: React.FC<{ masterKey: MasterKey; onFlash: (t: string, 
 
   useEffect(() => {
     const t = setTimeout(() => { setPage(1); load(); }, 220);
-    useVinaPageExport(
-    {
-      title: spec.title,
-      onExportExcel: () => downloadBinary(`${spec.endpoint}/export.xlsx`, `minipay-${masterKey}.xlsx`),
-      onExportPdf: () => downloadBinary(`${spec.endpoint}/export.pdf`, `minipay-${masterKey}.pdf`),
-    },
-    [masterKey, spec]
-  );
-
-  return () => clearTimeout(t);
+    return () => clearTimeout(t);
   }, [q]);
 
   const openModal = (row?: any) => {
