@@ -16,6 +16,7 @@ public static class Seeder
     public static async Task SeedAsync(AppDbContext db)
     {
         var createdNow = await db.Database.EnsureCreatedAsync();
+        await VinaCore.Data.VinaEfSchemaHealer.EnsureSchemaAsync(db);
         if (!createdNow)
             await MigrateAutoAsync(db);
 
