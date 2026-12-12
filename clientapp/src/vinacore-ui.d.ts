@@ -71,3 +71,44 @@ export interface VinaWorkflowMapProps {
 }
 
 export const VinaWorkflowMap: React.FC<VinaWorkflowMapProps>;
+
+export interface VinaSkyTopbarItem {
+  id?: string;
+  label: string;
+  to?: string;
+  onClick?: (item: VinaSkyTopbarItem) => void;
+  end?: boolean;
+  badge?: string | number;
+  active?: boolean;
+}
+
+export interface VinaSkyTopbarGroup {
+  id?: string;
+  key?: string;
+  label: string;
+  direct?: boolean;
+  forceDropdown?: boolean;
+  to?: string;
+  end?: boolean;
+  badge?: string | number;
+  onClick?: (item: VinaSkyTopbarItem) => void;
+  items?: VinaSkyTopbarItem[];
+}
+
+export interface VinaSkyTopbarProps {
+  brandName?: string;
+  brandSub?: string;
+  brandMark?: string;
+  brandIcon?: React.ReactNode;
+  onBrandClick?: (() => void) | null;
+  groups?: VinaSkyTopbarGroup[];
+  activeKey?: string;
+  activePath?: string;
+  onNavigate?: ((item: VinaSkyTopbarItem) => void) | null;
+  rightSlot?: React.ReactNode;
+  showAppSwitcher?: boolean;
+  appSwitcherProps?: Record<string, unknown>;
+  extraBrandSlot?: React.ReactNode;
+}
+
+export const VinaSkyTopbar: React.FC<VinaSkyTopbarProps>;
