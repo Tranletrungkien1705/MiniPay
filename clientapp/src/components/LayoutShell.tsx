@@ -108,11 +108,41 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
     setMobileNavOpen(false);
   }, [location.pathname]);
 
+  const ssoRetrying = Boolean(
+    ssoError &&
+      (() => {
+        try {
+          return sessionStorage.getItem('vc_sso_retried') !== '1';
+        } catch {
+          return false;
+        }
+      })()
+  );
+
   useEffect(() => {
-    if (sessionChecked && !session?.authenticated && !ssoError) {
-      const base = session?.ssoLoginUrl || '/api/auth/sso/login';
-      window.location.assign(`${base}?returnTo=${encodeURIComponent(window.location.pathname + window.location.search)}`);
+    if (session?.authenticated) {
+      try { sessionStorage.removeItem('vc_sso_retried'); } catch {}
+      return;
     }
+    if (!sessionChecked) return;
+    const base = session?.ssoLoginUrl || '/api/auth/sso/login';
+    const go = () =>
+      window.location.assign(
+        `${base}?returnTo=${encodeURIComponent(window.location.pathname + window.location.search + window.location.hash)}`
+      );
+    if (!ssoError) {
+      go();
+      return;
+    }
+    try {
+      if (sessionStorage.getItem('vc_sso_retried') !== '1') {
+        const t = setTimeout(() => {
+          try { sessionStorage.setItem('vc_sso_retried', '1'); } catch {}
+          go();
+        }, 1200);
+        return () => clearTimeout(t);
+      }
+    } catch {}
   }, [sessionChecked, session, ssoError]);
 
   useEffect(() => {
@@ -136,8 +166,8 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
 
   const startSsoLogin = () => {
     const loginBase = session?.ssoLoginUrl || '/api/auth/sso/login';
-    const returnTo = `${location.pathname}${location.search || ''}` || '/';
-    window.location.href = `${loginBase}?returnTo=${encodeURIComponent(returnTo)}`;
+    const returnTo = `${window.location.pathname}${window.location.search}${window.location.hash}` || '/';
+    window.location.assign(`${loginBase}?returnTo=${encodeURIComponent(returnTo)}`);
   };
 
   const exportAllowed = EXPORT_ROUTES.some((p) => location.pathname.startsWith(p));
@@ -207,7 +237,7 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
     ? `${session.tenant ? `[${session.tenant}] ` : ''}${session.name || session.email || 'Tài khoản'}`
     : 'Đăng nhập MiniSSO';
 
-  if (!sessionChecked || (!session?.authenticated && !ssoError)) {
+  if (!sessionChecked || (!session?.authenticated && (!ssoError || ssoRetrying))) {
     return (
       <div style={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', background: '#0f172a', color: '#e2e8f0', padding: 24, textAlign: 'center' }}>
         <span>Đang đồng bộ phiên đăng nhập tập trung MiniSSO...</span>
@@ -228,11 +258,8 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
           </div>
           <div className="row" style={{ justifyContent: 'center', gap: 10 }}>
             <button type="button" className="btn" onClick={startSsoLogin}>
-              Đăng nhập tập trung qua MiniSSO
+              Đăng nhập qua MiniSSO
             </button>
-            <a className="btn ghost" href="https://minisso-pw2f.onrender.com/register" target="_blank" rel="noreferrer">
-              Đăng ký tài khoản mới
-            </a>
           </div>
         </div>
       </div>
