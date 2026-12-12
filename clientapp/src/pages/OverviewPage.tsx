@@ -370,7 +370,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ authenticated, sessi
                     <td><span className="mono nowrap">{p.orderId}</span></td>
                     <td>{fmtProvider(p.provider)}</td>
                     <td>{p.bankCode || '—'}</td>
-                    <td style={{ maxWidth: 260, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={p.orderInfo}>
+                    <td style={{ maxWidth: 170, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={p.orderInfo}>
                       {p.orderInfo}
                     </td>
                     <td className="num"><strong>{fmtMoney(p.amount)}</strong></td>

@@ -142,7 +142,7 @@ export const PaymentsPage: React.FC<PaymentsPageProps> = ({
       key: 'orderInfo',
       label: 'Nội dung thanh toán',
       render: (r) => (
-        <span style={{ display: 'inline-block', maxWidth: 230, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={r.orderInfo}>
+        <span style={{ display: 'inline-block', maxWidth: 165, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={r.orderInfo}>
           {r.orderInfo}
         </span>
       ),

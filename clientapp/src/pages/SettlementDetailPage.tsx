@@ -21,6 +21,7 @@ export const SettlementDetailPage: React.FC<SettlementDetailPageProps> = ({
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
+  const [loadError, setLoadError] = useState('');
   const [activeTab, setActiveTab] = useState<StlTab>('waterfall');
   const [paySearch, setPaySearch] = useState('');
   const [busy, setBusy] = useState(false);
@@ -29,11 +30,13 @@ export const SettlementDetailPage: React.FC<SettlementDetailPageProps> = ({
     if (!id) return;
     setLoading(true);
     setNotFound(false);
+    setLoadError('');
     try {
       const res = await apiFetch<any>(`/api/v1/settlements/${id}`);
       setData(res);
     } catch (e: any) {
       if (e?.status === 404) setNotFound(true);
+      else setLoadError(e?.message || 'Máy chủ đang khởi động hoặc tạm thời gián đoạn. Vui lòng bấm Tải lại.');
       onFlash(e.message || 'Không thể tải chi tiết kỳ quyết toán.', false);
     } finally {
       setLoading(false);
@@ -93,6 +96,23 @@ export const SettlementDetailPage: React.FC<SettlementDetailPageProps> = ({
 
   if (loading && !batch) {
     return <div className="card" style={{ padding: 28, textAlign: 'center', color: '#64748b' }}>Đang tải chi tiết kỳ quyết toán #{id}...</div>;
+  }
+
+  if (loadError && !batch) {
+    return (
+      <div className="card" style={{ padding: 28 }}>
+        <h3 style={{ marginTop: 0 }}>Tạm thời không tải được kỳ quyết toán #{id}</h3>
+        <p className="muted">{loadError}</p>
+        <div className="row" style={{ marginTop: 12 }}>
+          <button type="button" className="btn sm" onClick={() => load()}>
+            Thử tải lại
+          </button>
+          <button type="button" className="btn gray sm" onClick={() => navigate('/settlements')}>
+            ← Quay lại danh sách Quyết toán
+          </button>
+        </div>
+      </div>
+    );
   }
 
   if (notFound || !batch) {

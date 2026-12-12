@@ -36,11 +36,33 @@ export async function apiFetch<T>(url: string, options: RequestInit = {}): Promi
     headers['Content-Type'] = 'application/json';
   }
 
-  const res = await fetch(url, {
-    ...options,
-    credentials: 'include',
-    headers,
-  });
+  const method = (options.method || 'GET').toUpperCase();
+  const maxAttempts = method === 'GET' ? 3 : 2;
+  let res: Response | null = null;
+  let lastNetErr: unknown = null;
+
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    try {
+      res = await fetch(url, {
+        ...options,
+        credentials: 'include',
+        headers,
+      });
+      if (res.status !== 502 && res.status !== 503 && res.status !== 504) break;
+    } catch (netErr) {
+      lastNetErr = netErr;
+      res = null;
+    }
+    if (attempt < maxAttempts - 1) {
+      await new Promise((r) => setTimeout(r, 900 * (attempt + 1)));
+    }
+  }
+
+  if (!res) {
+    const err = new Error('Không thể kết nối máy chủ MiniPay. Vui lòng thử lại sau vài giây.') as ApiError;
+    err.status = 502;
+    throw lastNetErr instanceof Error ? Object.assign(err, { cause: lastNetErr }) : err;
+  }
 
   if (!res.ok) {
     let msg = `Lỗi HTTP ${res.status}`;

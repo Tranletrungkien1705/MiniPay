@@ -141,14 +141,17 @@ body {
 .field label { font-size: 12px; font-weight: 600; color: var(--text-secondary); }
 
 .table-wrap { width: 100%; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; border: 1px solid var(--border); border-radius: 10px; background: #fff; }
-table.tbl { width: 100%; border-collapse: collapse; font-size: 12.8px; }
+table.tbl { width: 100%; border-collapse: collapse; font-size: 12.2px; table-layout: auto; }
 table.tbl th {
-  text-align: left; padding: 9px 11px; background: #f8fafc; border-bottom: 1px solid var(--border);
-  color: var(--text-secondary); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; white-space: nowrap;
+  text-align: left; padding: 8px 9px; background: #f8fafc; border-bottom: 1px solid var(--border);
+  color: var(--text-secondary); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.02em;
+  white-space: normal; line-height: 1.25;
 }
-table.tbl td { padding: 9px 11px; border-bottom: 1px solid #f1f5f9; vertical-align: middle; }
+table.tbl td { padding: 8px 9px; border-bottom: 1px solid #f1f5f9; vertical-align: middle; word-break: break-word; }
 table.tbl tbody tr:hover { background: #f8fafc; }
-table.tbl th.num, table.tbl td.num { text-align: right; font-variant-numeric: tabular-nums; }
+table.tbl th.num, table.tbl td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.vc-wf-chain { display: grid !important; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)) !important; gap: 8px !important; overflow-x: visible !important; flex-wrap: wrap !important; }
+.vc-wf-arrow { display: none !important; }
 
 .badge {
   display: inline-flex; align-items: center; gap: 5px; padding: 2.5px 9px; border-radius: 999px;
