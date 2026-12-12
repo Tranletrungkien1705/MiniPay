@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { apiFetch, downloadBinary, fmtDate, fmtMoney, fmtProvider, statusBadgeInfo } from '../api/client';
 import { BackdropModal } from '../components/BackdropModal';
 import { DataTablePaged, ColumnDef } from '../components/DataTablePaged';
@@ -13,14 +13,13 @@ interface PaymentsPageProps {
   openCreateSignal: number;
 }
 
-const STATE_STEPS = ['Initiated', 'Pending', 'Authorized', 'Paid', 'SettledToBank'];
-
 export const PaymentsPage: React.FC<PaymentsPageProps> = ({
   onFlash,
   refreshTick,
   onChanged,
   openCreateSignal,
 }) => {
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const [items, setItems] = useState<any[]>([]);
   const [totalCount, setTotalCount] = useState(0);
@@ -38,7 +37,6 @@ export const PaymentsPage: React.FC<PaymentsPageProps> = ({
     setPage(1);
   }, [searchParams]);
 
-  const [detail, setDetail] = useState<any>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [newAmount, setNewAmount] = useState('2500000');
   const [newOrderId, setNewOrderId] = useState('');
@@ -88,13 +86,8 @@ export const PaymentsPage: React.FC<PaymentsPageProps> = ({
     }
   }, [openCreateSignal]);
 
-  const openDetail = async (row: any) => {
-    try {
-      const res = await apiFetch<any>(`/api/v1/payments/${row.id}`);
-      setDetail(res);
-    } catch (e: any) {
-      onFlash(e.message, false);
-    }
+  const openDetail = (row: any) => {
+    navigate(`/payments/${row.id}`);
   };
 
   const transition = async (id: number, action: 'authorize' | 'capture' | 'cancel' | 'settle-to-bank') => {
@@ -107,46 +100,10 @@ export const PaymentsPage: React.FC<PaymentsPageProps> = ({
       onFlash(res.msg || 'Đã cập nhật trạng thái giao dịch.', true);
       await load();
       onChanged();
-      if (detail?.payment?.id === id) await openDetail({ id });
     } catch (e: any) {
       onFlash(e.message, false);
     } finally {
       setBusy(false);
-    }
-  };
-
-  const requestRefund = async (p: any) => {
-    const amtStr = window.prompt(`Nhập số tiền hoàn (tối đa ${fmtMoney(p.amount - (p.refundedAmount || 0))}):`, String(p.amount - (p.refundedAmount || 0)));
-    if (!amtStr) return;
-    const amt = Number(amtStr.replace(/[^\d]/g, ''));
-    const reason = window.prompt('Lý do hoàn tiền:', 'Khách hàng yêu cầu hoàn tiền');
-    try {
-      const res = await apiFetch<any>('/api/v1/refunds', {
-        method: 'POST',
-        body: JSON.stringify({ paymentIntentId: p.id, amount: amt, reasonCode: 'RF-CUST-CANCEL', reasonNote: reason || 'Hoàn tiền' }),
-      });
-      onFlash(res.msg || 'Đã tạo yêu cầu hoàn tiền (Chờ duyệt).', true);
-      await openDetail(p);
-      onChanged();
-    } catch (e: any) {
-      onFlash(e.message, false);
-    }
-  };
-
-  const openChargeback = async (p: any) => {
-    const note = window.prompt('Mô tả khiếu nại / yêu cầu tra soát:', 'Chủ thẻ yêu cầu tra soát giao dịch');
-    if (note === null) return;
-    try {
-      const res = await apiFetch<any>('/api/v1/chargebacks', {
-        method: 'POST',
-        body: JSON.stringify({ paymentIntentId: p.id, disputeAmount: p.amount, reasonCode: 'CB-10.4', evidenceSummary: note }),
-      });
-      onFlash(res.msg || 'Đã mở hồ sơ Chargeback.', true);
-      await openDetail(p);
-      await load();
-      onChanged();
-    } catch (e: any) {
-      onFlash(e.message, false);
     }
   };
 
@@ -177,7 +134,7 @@ export const PaymentsPage: React.FC<PaymentsPageProps> = ({
   };
 
   const columns: ColumnDef<any>[] = [
-    { key: 'txnRef', label: 'Mã GD', render: (r) => <span className="txn-code">{r.txnRef}</span> },
+    { key: 'txnRef', label: 'Mã GD', render: (r) => <span className="link-code">{r.txnRef}</span> },
     { key: 'orderId', label: 'Mã đơn', render: (r) => <span className="mono nowrap">{r.orderId}</span> },
     { key: 'provider', label: 'Kênh', render: (r) => fmtProvider(r.provider) },
     { key: 'bankCode', label: 'NH', render: (r) => r.bankCode || '—' },
@@ -205,18 +162,15 @@ export const PaymentsPage: React.FC<PaymentsPageProps> = ({
       key: 'actions',
       label: 'Thao tác',
       render: (r) => (
-        <div className="row" onClick={(e) => e.stopPropagation()}>
+        <div className="row" onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
           <button type="button" className="btn ghost xs" onClick={() => openDetail(r)}>Chi tiết</button>
           {(r.status === 'Pending' || r.status === 'Initiated' || r.status === 'Authorized') && (
-            <button type="button" className="btn ok xs" onClick={() => transition(r.id, 'capture')}>Capture</button>
+            <button type="button" className="btn ok xs" disabled={busy} onClick={() => transition(r.id, 'capture')}>Capture</button>
           )}
         </div>
       ),
     },
   ];
-
-  const curPay = detail?.payment;
-  const stepIdx = curPay ? STATE_STEPS.indexOf(curPay.status) : -1;
 
   useVinaPageExport(
     {
@@ -244,6 +198,8 @@ export const PaymentsPage: React.FC<PaymentsPageProps> = ({
         onPageChange={setPage}
         onPageSizeChange={(s) => { setPageSize(s); setPage(1); }}
         onRowClick={openDetail}
+        onRowDoubleClick={openDetail}
+        noRowDetail={true}
         rowKey={(r) => r.id}
         filters={
           <>
@@ -277,111 +233,6 @@ export const PaymentsPage: React.FC<PaymentsPageProps> = ({
           </button>
         }
       />
-
-      {curPay && (
-        <BackdropModal variant="drawer" onClose={() => setDetail(null)}>
-          <div className="drawer">
-            <div className="drawer-head">
-              <div>
-                <h2>Chi tiết Giao dịch <span className="txn-code">{curPay.txnRef}</span></h2>
-                <div className="muted">Đơn hàng: {curPay.orderId} · {fmtProvider(curPay.provider)} · {curPay.bankCode || 'VCB'}</div>
-              </div>
-              <button type="button" className="btn gray sm" onClick={() => setDetail(null)}>Đóng</button>
-            </div>
-            <div className="drawer-body">
-              <div className="timeline-steps">
-                {STATE_STEPS.map((st, idx) => (
-                  <span key={st} className={`tl-step ${stepIdx > idx ? 'done' : stepIdx === idx ? 'current' : ''}`}>
-                    {st}
-                  </span>
-                ))}
-                {!STATE_STEPS.includes(curPay.status) && (
-                  <span className="tl-step current">{curPay.status}</span>
-                )}
-              </div>
-
-              {curPay.vietQrPayload && (
-                <div style={{ marginBottom: 14 }}>
-                  <VietQrCard
-                    payload={curPay.vietQrPayload}
-                    txnRef={curPay.txnRef}
-                    amount={curPay.amount}
-                    bankCode={curPay.bankCode}
-                    mdrFee={curPay.platformFeeAmount}
-                    vatFee={curPay.vatOnFeeAmount}
-                    netAmount={curPay.netAmount}
-                    onCopy={() => onFlash('Đã sao chép chuỗi VietQR EMVCo CRC16.', true)}
-                  />
-                </div>
-              )}
-
-              <div className="card" style={{ padding: 12 }}>
-                <div className="grid-2" style={{ marginBottom: 0, gap: 8 }}>
-                  <div><span className="muted">Số tiền Gross:</span> <strong>{fmtMoney(curPay.amount)}</strong></div>
-                  <div><span className="muted">Phí MDR + VAT:</span> <strong>{fmtMoney((curPay.platformFeeAmount || 0) + (curPay.vatOnFeeAmount || 0))}</strong></div>
-                  <div><span className="muted">Thực nhận (Net):</span> <strong style={{ color: '#059669' }}>{fmtMoney(curPay.netAmount || curPay.amount)}</strong></div>
-                  <div><span className="muted">Đã hoàn:</span> <strong>{fmtMoney(curPay.refundedAmount || 0)}</strong></div>
-                  <div><span className="muted">Mã tham chiếu NH:</span> <span className="mono">{curPay.vnpTransactionNo || '—'}</span></div>
-                  <div><span className="muted">Đối soát 1-1:</span> <strong>{curPay.isReconciled ? 'Đã khớp sao kê' : 'Chưa đối soát'}</strong></div>
-                </div>
-              </div>
-
-              {(detail.refunds?.length > 0 || detail.chargebacks?.length > 0) && (
-                <div className="card" style={{ padding: 12 }}>
-                  <strong>Lịch sử Hoàn tiền / Khiếu nại liên quan</strong>
-                  <ul style={{ margin: '8px 0 0', paddingLeft: 18, fontSize: 12.5 }}>
-                    {detail.refunds?.map((rf: any) => (
-                      <li key={rf.id}>Hoàn tiền {rf.refundCode} ({rf.refundType}): {fmtMoney(rf.amount)} — <strong>{rf.status}</strong></li>
-                    ))}
-                    {detail.chargebacks?.map((cb: any) => (
-                      <li key={cb.id}>Chargeback {cb.caseCode} ({cb.reasonCode}): {fmtMoney(cb.disputeAmount)} — <strong>{cb.status}</strong></li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-            </div>
-            <div className="drawer-foot">
-              <button
-                type="button"
-                className="btn ghost sm"
-                onClick={() => downloadBinary(`/api/v1/export/payments/${curPay.id}/receipt.pdf`, `bien-lai-${curPay.txnRef}.pdf`).catch((e) => onFlash(e.message, false))}
-              >
-                In Biên lai PDF
-              </button>
-              {(curPay.status === 'Initiated' || curPay.status === 'Pending') && (
-                <button type="button" className="btn gray sm" disabled={busy} onClick={() => transition(curPay.id, 'authorize')}>
-                  Ủy quyền (Authorize)
-                </button>
-              )}
-              {(curPay.status === 'Initiated' || curPay.status === 'Pending' || curPay.status === 'Authorized') && (
-                <>
-                  <button type="button" className="btn ok sm" disabled={busy} onClick={() => transition(curPay.id, 'capture')}>
-                    Capture / Thu tiền
-                  </button>
-                  <button type="button" className="btn danger sm" disabled={busy} onClick={() => transition(curPay.id, 'cancel')}>
-                    Hủy GD
-                  </button>
-                </>
-              )}
-              {curPay.status === 'Paid' && (
-                <button type="button" className="btn sm" disabled={busy} onClick={() => transition(curPay.id, 'settle-to-bank')}>
-                  Quyết toán NH
-                </button>
-              )}
-              {(curPay.status === 'Paid' || curPay.status === 'PartiallyRefunded' || curPay.status === 'SettledToBank') && (
-                <>
-                  <button type="button" className="btn ghost sm" onClick={() => requestRefund(curPay)}>
-                    Yêu cầu Hoàn tiền
-                  </button>
-                  <button type="button" className="btn danger sm" onClick={() => openChargeback(curPay)}>
-                    Mở Chargeback
-                  </button>
-                </>
-              )}
-            </div>
-          </div>
-        </BackdropModal>
-      )}
 
       {createOpen && (
         <BackdropModal onClose={() => setCreateOpen(false)}>
@@ -443,6 +294,18 @@ export const PaymentsPage: React.FC<PaymentsPageProps> = ({
                 )}
               </div>
               <div className="modal-foot">
+                {createdQr?.id && (
+                  <button
+                    type="button"
+                    className="btn ghost sm"
+                    onClick={() => {
+                      setCreateOpen(false);
+                      navigate(`/payments/${createdQr.id}`);
+                    }}
+                  >
+                    Mở trang Chi tiết GD →
+                  </button>
+                )}
                 <button type="button" className="btn gray sm" onClick={() => setCreateOpen(false)}>Đóng</button>
                 <button type="submit" className="btn sm" disabled={busy}>
                   {busy ? 'Đang khởi tạo...' : 'Tạo giao dịch & Mã QR'}

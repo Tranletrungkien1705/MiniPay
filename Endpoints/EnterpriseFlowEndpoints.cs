@@ -131,23 +131,108 @@ public static class EnterpriseFlowEndpoints
                 .OrderByDescending(r => r.CreatedAt).ToListAsync();
             var chargebacks = await db.ChargebackCases.Where(c => c.PaymentIntentId == id && c.OrgId == tc.OrgId)
                 .OrderByDescending(c => c.OpenedAt).ToListAsync();
-            var ledger = await db.LedgerEntries.Where(l => l.RefId == p.TxnRef)
-                .OrderByDescending(l => l.CreatedAt).Take(20).ToListAsync();
+
+            var refundCodes = refunds.Select(r => r.RefundCode).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var cbCodes = chargebacks.Select(c => c.CaseCode).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+            var accountsMap = await db.LedgerAccounts
+                .Where(a => a.OrgId == tc.OrgId || a.OrgId == null)
+                .ToDictionaryAsync(a => a.Id, a => new { a.AccountNo, bucket = a.BucketType.ToString() });
+
+            var ledgerRows = await db.LedgerEntries
+                .Where(l => (l.OrgId == tc.OrgId || l.OrgId == null) &&
+                    (l.RefId == p.TxnRef || refundCodes.Contains(l.RefId) || cbCodes.Contains(l.RefId)))
+                .OrderByDescending(l => l.CreatedAt).Take(50).ToListAsync();
+
+            var reconcileDetails = await db.ReconcileDetails
+                .Where(d => d.OrgId == tc.OrgId && (d.PaymentIntentId == id || d.TxnRef == p.TxnRef))
+                .OrderByDescending(d => d.TxnTime).ToListAsync();
+
+            var recBatchIds = reconcileDetails.Select(d => d.BatchId).ToHashSet();
+            if (p.ReconciledBatchId.HasValue) recBatchIds.Add(p.ReconciledBatchId.Value);
+            var recBatches = recBatchIds.Count > 0
+                ? await db.ReconcileBatches.Where(b => b.OrgId == tc.OrgId && recBatchIds.Contains(b.Id))
+                    .Select(b => new { b.Id, b.BatchCode, b.BankCode, b.AccountNo, b.StatementDate, status = b.Status.ToString(), b.MatchedCount, b.TotalRecords })
+                    .ToListAsync()
+                : [];
+            var reconcileBatch = p.ReconciledBatchId.HasValue
+                ? recBatches.FirstOrDefault(b => b.Id == p.ReconciledBatchId.Value)
+                : recBatches.FirstOrDefault();
+
+            var settlementBatch = p.SettlementBatchId.HasValue
+                ? await db.SettlementBatches.Where(s => s.Id == p.SettlementBatchId.Value && s.OrgId == tc.OrgId)
+                    .Select(s => new
+                    {
+                        s.Id, s.SettlementCode, status = s.Status.ToString(), s.TxCount,
+                        s.GrossAmount, s.MdrFeeTotal, s.VatTotal, s.ReserveHeld, s.NetPayoutAmount,
+                        s.PeriodFrom, s.PeriodTo, s.CreatedAt, s.SettledAt
+                    }).FirstOrDefaultAsync()
+                : null;
+
+            var feeAudits = await db.BankFeeAuditItems
+                .Where(a => a.OrgId == tc.OrgId && a.PaymentTxnRef == p.TxnRef)
+                .OrderByDescending(a => a.AuditedAt).ToListAsync();
+
+            var webhooks = await db.OutboundWebhookLogs
+                .Where(w => w.OrgId == tc.OrgId && (w.RefId == p.TxnRef || w.RefId == p.OrderId))
+                .OrderByDescending(w => w.CreatedAt).Take(30).ToListAsync();
+
+            var idStr = p.Id.ToString();
+            var auditLogs = await db.AuditLogs
+                .Where(a => (a.OrgId == tc.OrgId || a.OrgId == null) &&
+                    (a.EntityId == p.TxnRef || a.EntityId == idStr || refundCodes.Contains(a.EntityId) || cbCodes.Contains(a.EntityId)))
+                .OrderByDescending(a => a.CreatedAt).Take(40).ToListAsync();
+
+            var reasonCodes = await db.ReasonCodes
+                .Where(rc => rc.IsActive && (rc.Category == "Refund" || rc.Category == "Chargeback"))
+                .OrderBy(rc => rc.Category).ThenBy(rc => rc.Code)
+                .Select(rc => new { rc.Code, rc.Category, rc.TitleVi, rc.SlaResponseDays })
+                .ToListAsync();
 
             return Results.Ok(new
             {
                 payment = new
                 {
-                    p.Id, p.TxnRef, p.OrderId, p.Amount, p.OrderInfo, p.Provider,
+                    p.Id, p.OrgId, p.TxnRef, p.OrderId, p.Amount, p.OrderInfo, p.Provider,
                     status = p.Status.ToString(), p.ResponseCode, p.BankCode, p.VnpTransactionNo,
-                    p.CreatedAt, p.AuthorizedAt, p.PaidAt, p.SettledAt, p.RefundedAt, p.RefundReason,
+                    p.IdempotencyKey, p.CreatedAt, p.AuthorizedAt, p.PaidAt, p.SettledAt, p.RefundedAt, p.RefundReason,
                     p.ExpiresAt, p.ReceivedAmount, p.RefundedAmount,
                     p.PlatformFeeAmount, p.VatOnFeeAmount, p.NetAmount,
                     p.VietQrPayload, p.IsReconciled, p.ReconciledBatchId, p.SettlementBatchId
                 },
-                refunds = refunds.Select(r => new { r.Id, r.RefundCode, r.RefundType, r.Amount, status = r.Status.ToString(), r.ReasonCode, r.ReasonNote, r.CreatedAt, r.ApprovedAt, r.CompletedAt }),
-                chargebacks = chargebacks.Select(c => new { c.Id, c.CaseCode, c.ReasonCode, c.DisputeAmount, status = c.Status.ToString(), c.SlaDeadlineAt, c.OpenedAt }),
-                ledger
+                refunds = refunds.Select(r => new
+                {
+                    r.Id, r.RefundCode, r.RefundType, r.Amount, status = r.Status.ToString(),
+                    r.ReasonCode, r.ReasonNote, r.RefundChannel, r.TargetBankCode, r.TargetAccountNo,
+                    r.GatewayRefundRef, r.FeeReturnedAmount, r.MakerUser, r.CheckerUser,
+                    r.CreatedAt, r.ApprovedAt, r.CompletedAt, r.FailureReason
+                }),
+                chargebacks = chargebacks.Select(c => new
+                {
+                    c.Id, c.CaseCode, c.NetworkCaseRef, c.ReasonCode, c.DisputeAmount, c.PenaltyFeeAmount,
+                    status = c.Status.ToString(), c.EvidenceSummary, c.SlaDeadlineAt,
+                    c.OpenedAt, c.SubmittedAt, c.ResolvedAt, c.ResolutionNote
+                }),
+                ledger = ledgerRows.Select(l => new
+                {
+                    l.Id, l.JournalBatchId, l.LedgerAccountId,
+                    accountNo = accountsMap.TryGetValue(l.LedgerAccountId, out var acc) ? acc.AccountNo : $"ACC-{l.LedgerAccountId}",
+                    bucket = accountsMap.TryGetValue(l.LedgerAccountId, out var acc2) ? acc2.bucket : "Unknown",
+                    l.Direction, l.Amount, l.BalanceBefore, l.BalanceAfter, l.RefType, l.RefId, l.Description, l.CreatedBy, l.CreatedAt
+                }),
+                reconcileDetails = reconcileDetails.Select(d => new
+                {
+                    d.Id, d.BatchId, d.BankTxnNo, d.TxnRef, d.TxnTime, d.Amount, d.SystemAmount,
+                    d.SenderAccount, d.ReceiverAccount, d.Remark, d.Direction,
+                    matchStatus = d.MatchStatus.ToString(), d.DiscrepancyReason, d.MatchedAt,
+                    d.ResolutionAction, d.ResolvedBy, d.ResolvedAt
+                }),
+                reconcileBatch,
+                settlementBatch,
+                feeAudits,
+                webhooks,
+                auditLogs,
+                reasonCodes
             });
         });
 
@@ -549,6 +634,30 @@ public static class EnterpriseFlowEndpoints
             return Results.Ok(new { ok, msg, batchStatus = batch!.Status.ToString(), batch.MatchedCount, batch.MismatchedCount, batch.UnmatchedCount, batch.MatchedAmount });
         });
 
+        g.MapPost("/reconcile/batches/{id:long}/approve", async (
+            long id, AppDbContext db, ITenantContext tc, ClaimsPrincipal user) =>
+        {
+            var batch = await db.ReconcileBatches.Include(b => b.Details)
+                .FirstOrDefaultAsync(b => b.Id == id && b.OrgId == tc.OrgId);
+            if (batch is null) return Results.NotFound(new { error = $"Không tìm thấy đợt đối soát #{id}." });
+            if (batch.MismatchedCount > 0 || batch.UnmatchedCount > 0)
+                return Results.BadRequest(new { error = $"Còn {batch.MismatchedCount + batch.UnmatchedCount} dòng sai lệch chưa xử lý, chưa thể phê duyệt Maker-Checker." });
+
+            var checker = GetActorEmail(user, "approver@minipay.vn");
+            batch.ApprovedBy = checker;
+            batch.ApprovedAt = DateTime.Now;
+            batch.Status = ReconcileStatus.Completed;
+            batch.CompletedAt ??= DateTime.Now;
+            await WriteAuditAsync(db, tc.OrgId, user, "ApproveReconcileBatch", "ReconcileBatch", batch.BatchCode, $"Phê duyệt Maker-Checker lô đối soát {batch.BatchCode} ({batch.MatchedCount}/{batch.TotalRecords} khớp)");
+            await db.SaveChangesAsync();
+            return Results.Ok(new
+            {
+                batch.Id, batch.BatchCode, status = batch.Status.ToString(),
+                batch.ApprovedBy, batch.ApprovedAt,
+                msg = $"Đã phê duyệt Maker-Checker đợt đối soát {batch.BatchCode}."
+            });
+        });
+
         g.MapGet("/reconcile/batches/export.xlsx", async (AppDbContext db, ITenantContext tc, ExportService exp) =>
         {
             var bytes = await exp.BuildPaymentsExcelAsync(db, tc.OrgId);
@@ -591,9 +700,96 @@ public static class EnterpriseFlowEndpoints
                     s.Id, s.SettlementCode, s.PeriodFrom, s.PeriodTo, s.CutOffAt, s.TxCount,
                     s.GrossAmount, s.MdrFeeTotal, s.VatTotal, s.RefundDeducted, s.ChargebackDeducted,
                     s.ReserveHeld, s.ReserveReleased, s.AdjustmentAmount, s.NetPayoutAmount,
-                    status = s.Status.ToString(), s.PayoutOrderId, s.MakerUser, s.CheckerUser, s.CreatedAt, s.ApprovedAt, s.SettledAt
+                    status = s.Status.ToString(), s.PayoutOrderId, s.EInvoiceRef, s.MakerUser, s.CheckerUser, s.CreatedAt, s.ApprovedAt, s.SettledAt
                 }),
                 totalCount, page, pageSize, totalPages
+            });
+        });
+
+        g.MapGet("/settlements/{id:long}", async (long id, AppDbContext db, ITenantContext tc) =>
+        {
+            var s = await db.SettlementBatches.FirstOrDefaultAsync(x => x.Id == id && x.OrgId == tc.OrgId);
+            if (s is null) return Results.NotFound(new { error = $"Không tìm thấy kỳ quyết toán #{id}." });
+
+            var payments = await db.Payments
+                .Where(p => p.OrgId == tc.OrgId && p.SettlementBatchId == id)
+                .OrderByDescending(p => p.CreatedAt)
+                .Select(p => new
+                {
+                    p.Id, p.TxnRef, p.OrderId, p.Amount, p.OrderInfo, p.Provider, p.BankCode,
+                    status = p.Status.ToString(), p.PlatformFeeAmount, p.VatOnFeeAmount, p.NetAmount,
+                    p.RefundedAmount, p.IsReconciled, p.PaidAt, p.SettledAt, p.CreatedAt
+                }).ToListAsync();
+
+            var paymentRefs = payments.Select(p => p.TxnRef).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+            var payoutOrders = await db.PayoutOrders
+                .Where(po => po.OrgId == tc.OrgId && (po.SettlementBatchId == id || (s.PayoutOrderId.HasValue && po.Id == s.PayoutOrderId.Value)))
+                .OrderByDescending(po => po.CreatedAt)
+                .Select(po => new
+                {
+                    po.Id, po.PayoutCode, po.PayoutType, po.Amount, po.FeeAmount,
+                    po.DestBankCode, po.DestBankBin, po.DestAccountNo, po.DestAccountName,
+                    po.Remark, po.Channel, po.BankTraceNo, status = po.Status.ToString(),
+                    po.RequiresTwoFactor, po.MakerUser, po.CheckerUser,
+                    po.CreatedAt, po.ApprovedAt, po.ExecutedAt, po.FailureReason
+                }).ToListAsync();
+
+            var splits = await db.SplitDisbursements
+                .Where(sp => sp.OrgId == tc.OrgId && (sp.SourceRefCode == s.SettlementCode || paymentRefs.Contains(sp.SourceRefCode)))
+                .OrderByDescending(sp => sp.CreatedAt).ToListAsync();
+
+            var reserves = await db.RollingReserveHolds
+                .Where(r => r.OrgId == tc.OrgId && r.SettlementBatchCode == s.SettlementCode)
+                .OrderByDescending(r => r.CreatedAt).ToListAsync();
+            foreach (var h in reserves.Where(x => x.Status == "Held" && x.ReleaseDueAt <= DateTime.Now))
+                h.Status = "Matured";
+
+            var reserveCodes = reserves.Select(r => r.HoldCode).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var splitCodes = splits.Select(sp => sp.SplitBatchCode).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+            var accountsMap = await db.LedgerAccounts
+                .Where(a => a.OrgId == tc.OrgId || a.OrgId == null)
+                .ToDictionaryAsync(a => a.Id, a => new { a.AccountNo, bucket = a.BucketType.ToString() });
+
+            var ledgerRows = await db.LedgerEntries
+                .Where(l => (l.OrgId == tc.OrgId || l.OrgId == null) &&
+                    (l.RefId == s.SettlementCode || reserveCodes.Contains(l.RefId) || splitCodes.Contains(l.RefId)))
+                .OrderByDescending(l => l.CreatedAt).Take(60).ToListAsync();
+
+            var auditLogs = await db.AuditLogs
+                .Where(a => (a.OrgId == tc.OrgId || a.OrgId == null) && a.EntityId == s.SettlementCode)
+                .OrderByDescending(a => a.CreatedAt).Take(30).ToListAsync();
+
+            var payoutBankAccount = await db.BankAccounts
+                .Where(a => (a.OrgId == tc.OrgId || a.OrgId == null) && a.Purpose == "Payout" && a.IsActive)
+                .OrderByDescending(a => a.IsDefault)
+                .Select(a => new { a.AccountCode, a.BankCode, a.BankBin, a.AccountNumber, a.AccountHolderName, a.BranchName, a.VerificationStatus })
+                .FirstOrDefaultAsync();
+
+            return Results.Ok(new
+            {
+                batch = new
+                {
+                    s.Id, s.OrgId, s.SettlementCode, s.PeriodFrom, s.PeriodTo, s.CutOffAt, s.TxCount,
+                    s.GrossAmount, s.MdrFeeTotal, s.VatTotal, s.RefundDeducted, s.ChargebackDeducted,
+                    s.ReserveHeld, s.ReserveReleased, s.AdjustmentAmount, s.NetPayoutAmount,
+                    status = s.Status.ToString(), s.PayoutOrderId, s.EInvoiceRef,
+                    s.MakerUser, s.CheckerUser, s.CreatedAt, s.ApprovedAt, s.SettledAt
+                },
+                payments,
+                payoutOrders,
+                splits,
+                reserves,
+                ledger = ledgerRows.Select(l => new
+                {
+                    l.Id, l.JournalBatchId, l.LedgerAccountId,
+                    accountNo = accountsMap.TryGetValue(l.LedgerAccountId, out var acc) ? acc.AccountNo : $"ACC-{l.LedgerAccountId}",
+                    bucket = accountsMap.TryGetValue(l.LedgerAccountId, out var acc2) ? acc2.bucket : "Unknown",
+                    l.Direction, l.Amount, l.BalanceBefore, l.BalanceAfter, l.RefType, l.RefId, l.Description, l.CreatedBy, l.CreatedAt
+                }),
+                auditLogs,
+                payoutBankAccount
             });
         });
 

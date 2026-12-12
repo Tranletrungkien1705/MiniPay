@@ -24,6 +24,8 @@ interface DataTablePagedProps<T> {
   onPageChange: (page: number) => void;
   onPageSizeChange: (pageSize: number) => void;
   onRowClick?: (row: T) => void;
+  onRowDoubleClick?: (row: T) => void;
+  noRowDetail?: boolean;
   emptyText?: string;
   rowKey: (row: T, index: number) => string | number;
 }
@@ -45,11 +47,13 @@ export function DataTablePaged<T>({
   onPageChange,
   onPageSizeChange,
   onRowClick,
+  onRowDoubleClick,
+  noRowDetail,
   emptyText = 'Không có dữ liệu phù hợp.',
   rowKey,
 }: DataTablePagedProps<T>) {
   return (
-    <div className="card">
+    <div className="card" data-no-row-detail={noRowDetail ? 'true' : undefined}>
       {(title || onSearchChange || filters || actions) && (
         <div className="card-header">
           <div className="row">
@@ -70,7 +74,7 @@ export function DataTablePaged<T>({
         </div>
       )}
 
-      <div className="table-wrap">
+      <div className="table-wrap" data-no-row-detail={noRowDetail ? 'true' : undefined}>
         <table className="tbl">
           <thead>
             <tr>
@@ -99,7 +103,8 @@ export function DataTablePaged<T>({
                 <tr
                   key={rowKey(row, idx)}
                   onClick={onRowClick ? () => onRowClick(row) : undefined}
-                  style={onRowClick ? { cursor: 'pointer' } : undefined}
+                  onDoubleClick={onRowDoubleClick ? () => onRowDoubleClick(row) : onRowClick ? () => onRowClick(row) : undefined}
+                  style={onRowClick || onRowDoubleClick ? { cursor: 'pointer' } : undefined}
                 >
                   {columns.map((c) => (
                     <td key={c.key} className={c.align === 'right' ? 'num' : undefined}>

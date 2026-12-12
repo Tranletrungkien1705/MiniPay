@@ -31,15 +31,38 @@ export const VietQrCard: React.FC<VietQrCardProps> = ({
   return (
     <div className="qr-box">
       <div
+        className="qr-svg-box"
+        data-zoomable="1"
+        data-zoom-title={`VietQR EMVCo — ${txnRef}`}
+        data-zoom-subtitle={`${fmtMoney(amount)} · Ngân hàng ${bankCode || 'VCB'} · NAPAS 24/7`}
+        title="Nhấn để phóng to mã VietQR tương phản cao"
         style={{
-          background: '#fff',
-          padding: 10,
-          borderRadius: 10,
-          border: '1px solid #cbd5e1',
+          background: '#ffffff',
+          padding: 12,
+          borderRadius: 12,
+          border: '2px solid #00703c',
           display: 'inline-flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          gap: 6,
+          cursor: 'zoom-in',
+          boxShadow: '0 4px 12px rgba(0, 112, 60, 0.12)',
         }}
       >
-        <QRCodeSVG value={payload || txnRef} size={136} level="M" includeMargin={false} />
+        <QRCodeSVG
+          value={payload || txnRef}
+          size={156}
+          level="M"
+          bgColor="#ffffff"
+          fgColor="#000000"
+          includeMargin={true}
+          data-zoomable="1"
+          data-zoom-title={`VietQR EMVCo — ${txnRef}`}
+          data-zoom-subtitle={`${fmtMoney(amount)} · Ngân hàng ${bankCode || 'VCB'} · NAPAS 24/7`}
+        />
+        <span style={{ fontSize: 10.5, fontWeight: 700, color: '#00703c' }}>
+          Nhấn để phóng to quét QR
+        </span>
       </div>
       <div style={{ flex: 1, minWidth: 220 }}>
         <div className="badge primary" style={{ marginBottom: 6 }}>

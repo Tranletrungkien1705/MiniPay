@@ -6,10 +6,13 @@ import { VinaCopilotDrawer, VinaI18nProvider, VinaPageExportProvider } from './v
 import { OverviewPage } from './pages/OverviewPage';
 import { BiReportsPage } from './pages/BiReportsPage';
 import { PaymentsPage } from './pages/PaymentsPage';
+import { PaymentDetailPage } from './pages/PaymentDetailPage';
 import { RefundsPage } from './pages/RefundsPage';
 import { ChargebacksPage } from './pages/ChargebacksPage';
 import { ReconcilePage } from './pages/ReconcilePage';
+import { ReconcileDetailPage } from './pages/ReconcileDetailPage';
 import { SettlementsPage } from './pages/SettlementsPage';
+import { SettlementDetailPage } from './pages/SettlementDetailPage';
 import { MastersPage } from './pages/MastersPage';
 import { WebhooksPage } from './pages/WebhooksPage';
 import { FeeAuditPage } from './pages/FeeAuditPage';
@@ -91,6 +94,10 @@ function AppRoutes() {
             />
           }
         />
+        <Route
+          path="/payments/:id"
+          element={<PaymentDetailPage onFlash={onFlash} refreshTick={refreshTick} onChanged={bump} />}
+        />
         <Route path="/refunds" element={<RefundsPage onFlash={onFlash} refreshTick={refreshTick} onChanged={bump} />} />
         <Route path="/chargebacks" element={<ChargebacksPage onFlash={onFlash} refreshTick={refreshTick} onChanged={bump} />} />
         <Route
@@ -104,7 +111,15 @@ function AppRoutes() {
             />
           }
         />
+        <Route
+          path="/reconcile/:id"
+          element={<ReconcileDetailPage onFlash={onFlash} refreshTick={refreshTick} onChanged={bump} />}
+        />
         <Route path="/settlements" element={<SettlementsPage onFlash={onFlash} refreshTick={refreshTick} onChanged={bump} />} />
+        <Route
+          path="/settlements/:id"
+          element={<SettlementDetailPage onFlash={onFlash} refreshTick={refreshTick} onChanged={bump} />}
+        />
         <Route path="/webhooks" element={<WebhooksPage onFlash={onFlash} refreshTick={refreshTick} />} />
         <Route path="/fee-audit" element={<FeeAuditPage onFlash={onFlash} refreshTick={refreshTick} />} />
 

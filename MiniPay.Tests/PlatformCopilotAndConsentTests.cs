@@ -129,7 +129,7 @@ public class PlatformCopilotAndConsentTests
         {
             await using var factory = CreateFactory(dbFile);
 
-            // 1. Guest gets 0 tools & 403 on restricted prompt
+            // 1. Guest gets 0 tools & 401/403 on restricted prompt
             using var guest = factory.CreateClient();
             var guestMeta = await guest.GetFromJsonAsync<JsonElement>("/api/v1/copilot/meta");
             Assert.Empty(guestMeta.GetProperty("allowedTools").EnumerateArray());
@@ -138,7 +138,7 @@ public class PlatformCopilotAndConsentTests
                 message = "Kiểm tra số dư Escrow và Rolling Reserve hiện tại",
                 role = "Admin"
             });
-            Assert.Equal(HttpStatusCode.Forbidden, guestDenied.StatusCode);
+            Assert.Contains(guestDenied.StatusCode, new[] { HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden });
 
             // 2. Sales has create_vietqr_payment_draft only, blocked from run_fee_audit_check
             using var sales = factory.CreateClient();

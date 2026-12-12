@@ -418,11 +418,12 @@ app.MapGet("/api/reconcile/batches/{id:long}", async (long id, AppDbContext db, 
         batch.Id, batch.BatchCode, batch.BankCode, batch.AccountNo, batch.StatementDate,
         batch.TotalRecords, batch.MatchedCount, batch.MismatchedCount, batch.UnmatchedCount,
         batch.TotalAmount, batch.MatchedAmount, status = batch.Status.ToString(),
-        batch.Note, batch.SourceType, batch.FileName, batch.CreatedAt, batch.CompletedAt,
+        batch.Note, batch.SourceType, batch.FileName, batch.ApprovedBy, batch.ApprovedAt,
+        batch.CreatedAt, batch.CompletedAt,
         details = batch.Details.OrderBy(d => d.Id).Select(d => new
         {
             d.Id, d.BankTxnNo, d.TxnRef, d.TxnTime, d.Amount, d.SenderAccount, d.ReceiverAccount,
-            d.Remark, matchStatus = d.MatchStatus.ToString(), d.PaymentIntentId, d.SystemAmount,
+            d.Remark, d.Direction, matchStatus = d.MatchStatus.ToString(), d.PaymentIntentId, d.SystemAmount,
             d.DiscrepancyReason, d.MatchedAt, d.ResolutionAction, d.ResolvedBy, d.ResolvedAt
         })
     });

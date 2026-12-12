@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { apiFetch, downloadBinary, fmtDate, fmtMoney, statusBadgeInfo } from '../api/client';
 import { ColumnDef, DataTablePaged } from '../components/DataTablePaged';
 import { useVinaPageExport } from '../vinacore-ui';
@@ -9,6 +9,7 @@ export const SettlementsPage: React.FC<{ onFlash: (t: string, ok?: boolean) => v
   refreshTick,
   onChanged,
 }) => {
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const initialTab = searchParams.get('tab');
   const validTab = initialTab && ['batches', 'payouts', 'ledger', 'split', 'escrow'].includes(initialTab)
@@ -94,7 +95,7 @@ export const SettlementsPage: React.FC<{ onFlash: (t: string, ok?: boolean) => v
   };
 
   const batchCols: ColumnDef<any>[] = [
-    { key: 'settlementCode', label: 'Mã Kỳ Quyết toán', render: (r) => <span className="txn-code">{r.settlementCode}</span> },
+    { key: 'settlementCode', label: 'Mã Kỳ Quyết toán', render: (r) => <span className="link-code">{r.settlementCode}</span> },
     { key: 'txCount', label: 'Số GD', align: 'right', render: (r) => r.txCount },
     { key: 'grossAmount', label: 'Gross Volume', align: 'right', render: (r) => fmtMoney(r.grossAmount) },
     { key: 'mdrFeeTotal', label: 'MDR + VAT', align: 'right', render: (r) => fmtMoney((r.mdrFeeTotal || 0) + (r.vatTotal || 0)) },
@@ -106,7 +107,8 @@ export const SettlementsPage: React.FC<{ onFlash: (t: string, ok?: boolean) => v
       key: 'actions',
       label: 'Phê duyệt & Chi hộ',
       render: (r) => (
-        <div className="row">
+        <div className="row" onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
+          <button type="button" className="btn ghost xs" onClick={() => navigate(`/settlements/${r.id}`)}>Chi tiết</button>
           {(r.status === 'PendingReview' || r.status === 'Open') && (
             <button type="button" className="btn ok xs" disabled={busy} onClick={() => batchAction(r.id, 'approve')}>Duyệt QT</button>
           )}
@@ -266,6 +268,9 @@ export const SettlementsPage: React.FC<{ onFlash: (t: string, ok?: boolean) => v
           totalPages={batches.totalPages || 1}
           onPageChange={setPage}
           onPageSizeChange={(s) => { setPageSize(s); setPage(1); }}
+          onRowClick={(r) => navigate(`/settlements/${r.id}`)}
+          onRowDoubleClick={(r) => navigate(`/settlements/${r.id}`)}
+          noRowDetail={true}
           rowKey={(r) => r.id}
         />
       )}

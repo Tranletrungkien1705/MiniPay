@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { apiFetch, downloadBinary, fmtDate, fmtMoney, statusBadgeInfo } from '../api/client';
 import { BackdropModal } from '../components/BackdropModal';
 import { useVinaPageExport } from '../vinacore-ui';
@@ -16,12 +17,12 @@ export const ReconcilePage: React.FC<ReconcilePageProps> = ({
   onChanged,
   openUploadSignal,
 }) => {
+  const navigate = useNavigate();
   const [batches, setBatches] = useState<any[]>([]);
   const [bankFilter, setBankFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(15);
-  const [selectedBatch, setSelectedBatch] = useState<any>(null);
   const [uploadOpen, setUploadOpen] = useState(false);
   const [bankCode, setBankCode] = useState('VCB');
   const [accountNo, setAccountNo] = useState('0011004123456');
@@ -52,72 +53,37 @@ export const ReconcilePage: React.FC<ReconcilePageProps> = ({
     if (openUploadSignal > 0) setUploadOpen(true);
   }, [openUploadSignal]);
 
-  const openBatch = async (id: number) => {
-    try {
-      const res = await apiFetch<any>(`/api/reconcile/batches/${id}`);
-      setSelectedBatch(res);
-    } catch (e: any) {
-      onFlash(e.message, false);
-    }
-  };
-
-  const reRun = async (id: number) => {
-    setBusy(true);
-    try {
-      await apiFetch(`/api/reconcile/batches/${id}/re-run`, { method: 'POST' });
-      onFlash('Đã chạy lại đối soát sao kê.', true);
-      await load();
-      await openBatch(id);
-      onChanged();
-    } catch (e: any) {
-      onFlash(e.message, false);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const resolveDetail = async (batchId: number, detailId: number) => {
-    const action = window.prompt('Chọn hành động xử lý (LinkPayment / ManualReceipt / FeeAdjustment / SuspenseHold):', 'FeeAdjustment');
-    if (action === null) return;
-    const reason = window.prompt('Diễn giải kế toán:', 'Đã đối chiếu chứng từ ngân hàng');
-    if (reason === null) return;
-    try {
-      const res = await apiFetch<any>(`/api/v1/reconcile/batches/${batchId}/details/${detailId}/resolve`, {
-        method: 'POST',
-        body: JSON.stringify({ resolutionAction: action, note: reason }),
-      });
-      onFlash(res.msg, true);
-      await openBatch(batchId);
-      await load();
-      onChanged();
-    } catch (e: any) {
-      onFlash(e.message, false);
-    }
+  const openBatch = (id: number) => {
+    navigate(`/reconcile/${id}`);
   };
 
   const submitStatement = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
     try {
+      let createdId: number | undefined;
       if (file) {
         const fd = new FormData();
         fd.append('file', file);
         fd.append('bankCode', bankCode);
         fd.append('accountNo', accountNo);
         fd.append('note', note || `Nạp sao kê ${file.name}`);
-        await apiFetch('/api/v1/reconcile/upload-statement', { method: 'POST', body: fd });
+        const res = await apiFetch<any>('/api/v1/reconcile/upload-statement', { method: 'POST', body: fd });
+        createdId = res?.id;
       } else {
         const items = JSON.parse(jsonItems);
-        await apiFetch('/api/reconcile/batches', {
+        const res = await apiFetch<any>('/api/reconcile/batches', {
           method: 'POST',
           body: JSON.stringify({ bankCode, accountNo, note, items }),
         });
+        createdId = res?.id;
       }
       onFlash('Đã nạp sao kê & chạy đối soát tự động thành công.', true);
       setUploadOpen(false);
       setFile(null);
       await load();
       onChanged();
+      if (createdId) navigate(`/reconcile/${createdId}`);
     } catch (err: any) {
       onFlash(err.message, false);
     } finally {
@@ -141,7 +107,7 @@ export const ReconcilePage: React.FC<ReconcilePageProps> = ({
 
   return (
     <>
-      <div className="card">
+      <div className="card" data-no-row-detail="true">
         <div className="card-header">
           <div className="row">
             <h3 className="card-title">Lịch sử Đợt Đối soát Sao kê Ngân hàng</h3>
@@ -166,7 +132,7 @@ export const ReconcilePage: React.FC<ReconcilePageProps> = ({
           </div>
         </div>
 
-        <div className="table-wrap">
+        <div className="table-wrap" data-no-row-detail="true">
           <table className="tbl">
             <thead>
               <tr>
@@ -186,8 +152,13 @@ export const ReconcilePage: React.FC<ReconcilePageProps> = ({
               {pagedBatches.map((b) => {
                 const st = statusBadgeInfo(b.status);
                 return (
-                  <tr key={b.id} onClick={() => openBatch(b.id)} style={{ cursor: 'pointer' }}>
-                    <td><span className="txn-code">{b.batchCode}</span></td>
+                  <tr
+                    key={b.id}
+                    onClick={() => openBatch(b.id)}
+                    onDoubleClick={() => openBatch(b.id)}
+                    style={{ cursor: 'pointer' }}
+                  >
+                    <td><span className="link-code">{b.batchCode}</span></td>
                     <td><strong>{b.bankCode}</strong></td>
                     <td className="mono">{b.accountNo || '—'}</td>
                     <td><span className="badge">{b.sourceType || 'JSON'}</span></td>
@@ -196,7 +167,7 @@ export const ReconcilePage: React.FC<ReconcilePageProps> = ({
                     <td className="num"><strong>{fmtMoney(b.totalAmount)}</strong></td>
                     <td className="num" style={{ color: '#059669', fontWeight: 700 }}>{fmtMoney(b.matchedAmount)}</td>
                     <td><span className={st.cls}>{st.label}</span></td>
-                    <td onClick={(e) => e.stopPropagation()}>
+                    <td onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
                       <button type="button" className="btn ghost xs" onClick={() => openBatch(b.id)}>Chi tiết</button>
                     </td>
                   </tr>
@@ -225,67 +196,6 @@ export const ReconcilePage: React.FC<ReconcilePageProps> = ({
           </div>
         </div>
       </div>
-
-      {selectedBatch && (
-        <BackdropModal variant="drawer" onClose={() => setSelectedBatch(null)}>
-          <div className="drawer" style={{ width: 'min(780px, 96vw)' }}>
-            <div className="drawer-head">
-              <div>
-                <h2>Đợt đối soát <span className="txn-code">{selectedBatch.batchCode}</span></h2>
-                <div className="muted">
-                  NH {selectedBatch.bankCode} · TK {selectedBatch.accountNo || '—'} · Khớp {selectedBatch.matchedCount}/{selectedBatch.totalRecords}
-                </div>
-              </div>
-              <button type="button" className="btn gray sm" onClick={() => setSelectedBatch(null)}>Đóng</button>
-            </div>
-            <div className="drawer-body">
-              <div className="table-wrap">
-                <table className="tbl">
-                  <thead>
-                    <tr>
-                      <th>Mã GD NH</th>
-                      <th>Mã GD Hệ thống</th>
-                      <th className="num">Sao kê</th>
-                      <th className="num">Hệ thống</th>
-                      <th>Kết quả</th>
-                      <th>Diễn giải</th>
-                      <th>Xử lý</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {(selectedBatch.details || []).map((d: any) => {
-                      const st = statusBadgeInfo(d.matchStatus);
-                      return (
-                        <tr key={d.id}>
-                          <td><span className="txn-code">{d.bankTxnNo}</span></td>
-                          <td><span className="txn-code">{d.txnRef || '—'}</span></td>
-                          <td className="num"><strong>{fmtMoney(d.amount)}</strong></td>
-                          <td className="num">{d.systemAmount ? fmtMoney(d.systemAmount) : '—'}</td>
-                          <td><span className={st.cls}>{st.label}</span></td>
-                          <td style={{ maxWidth: 220, fontSize: 12 }}>{d.discrepancyReason}</td>
-                          <td>
-                            {d.matchStatus !== 'Matched' && (
-                              <button type="button" className="btn ok xs" onClick={() => resolveDetail(selectedBatch.id, d.id)}>
-                                Xử lý lệch
-                              </button>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-            <div className="drawer-foot">
-              <button type="button" className="btn ghost sm" disabled={busy} onClick={() => reRun(selectedBatch.id)}>
-                Chạy lại đối soát (Re-run)
-              </button>
-              <button type="button" className="btn sm" onClick={() => setSelectedBatch(null)}>Đóng</button>
-            </div>
-          </div>
-        </BackdropModal>
-      )}
 
       {uploadOpen && (
         <BackdropModal onClose={() => setUploadOpen(false)}>

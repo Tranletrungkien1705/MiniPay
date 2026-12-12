@@ -321,6 +321,26 @@ public class SecurityAndEnterpriseTests
             Assert.Equal(HttpStatusCode.OK, addEv.StatusCode);
             var evPackPdf = await client.GetByteArrayAsync($"/api/v1/chargebacks/{cbId}/evidence-pack.pdf");
             Assert.StartsWith("%PDF-", Encoding.ASCII.GetString(evPackPdf, 0, 8));
+
+            // 6. Full-Page Detail Endpoints: Payment Detail (5 tabs), Settlement Detail (5 tabs), Reconcile Batch Detail
+            var payList = await client.GetFromJsonAsync<JsonElement>("/api/v1/payments?page=1&pageSize=15");
+            var firstPayId = payList.GetProperty("items")[0].GetProperty("id").GetInt64();
+            var payDetail = await client.GetFromJsonAsync<JsonElement>($"/api/v1/payments/{firstPayId}");
+            Assert.True(payDetail.TryGetProperty("payment", out _));
+            Assert.True(payDetail.TryGetProperty("reconcileDetails", out _));
+            Assert.True(payDetail.TryGetProperty("feeAudits", out _));
+            Assert.True(payDetail.TryGetProperty("webhooks", out _));
+            Assert.True(payDetail.TryGetProperty("auditLogs", out _));
+
+            var stlList = await client.GetFromJsonAsync<JsonElement>("/api/v1/settlements?page=1&pageSize=15");
+            var firstStlId = stlList.GetProperty("items")[0].GetProperty("id").GetInt64();
+            var stlDetail = await client.GetFromJsonAsync<JsonElement>($"/api/v1/settlements/{firstStlId}");
+            Assert.True(stlDetail.TryGetProperty("batch", out _));
+            Assert.True(stlDetail.TryGetProperty("payments", out _));
+            Assert.True(stlDetail.TryGetProperty("payoutOrders", out _));
+            Assert.True(stlDetail.TryGetProperty("splits", out _));
+            Assert.True(stlDetail.TryGetProperty("reserves", out _));
+            Assert.True(stlDetail.TryGetProperty("ledger", out _));
         }
         finally
         {
