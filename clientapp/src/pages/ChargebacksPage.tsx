@@ -70,16 +70,7 @@ export const ChargebacksPage: React.FC<{ onFlash: (t: string, ok?: boolean) => v
 
   useEffect(() => {
     const t = setTimeout(() => { setPage(1); load(); }, 220);
-    useVinaPageExport(
-    {
-      title: 'Khiếu nại & Tranh chấp (Chargebacks)',
-      onExportExcel: () => downloadBinary('/api/v1/chargebacks/export.xlsx', 'minipay-chargebacks.xlsx'),
-      onExportPdf: () => downloadBinary('/api/v1/chargebacks/export.pdf', 'minipay-chargebacks.pdf'),
-    },
-    []
-  );
-
-  return () => clearTimeout(t);
+    return () => clearTimeout(t);
   }, [q]);
 
   const submitEvidence = async (cb: any) => {

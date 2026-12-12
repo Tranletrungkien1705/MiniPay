@@ -37,16 +37,7 @@ export const FeeAuditPage: React.FC<{ onFlash: (t: string, ok?: boolean) => void
 
   useEffect(() => {
     const t = setTimeout(() => { setPage(1); load(); }, 220);
-    useVinaPageExport(
-    {
-      title: 'Kiểm toán Phí Ngân hàng & Chiết khấu Kênh (MDR)',
-      onExportExcel: () => downloadBinary('/api/v1/fee-audit/export.xlsx', 'minipay-fee-audit.xlsx'),
-      onExportPdf: () => downloadBinary('/api/v1/fee-audit/export.pdf', 'minipay-fee-audit.pdf'),
-    },
-    []
-  );
-
-  return () => clearTimeout(t);
+    return () => clearTimeout(t);
   }, [q]);
 
   const runAudit = async () => {

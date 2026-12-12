@@ -47,16 +47,7 @@ export const WebhooksPage: React.FC<{ onFlash: (t: string, ok?: boolean) => void
 
   useEffect(() => {
     const t = setTimeout(() => { setPage(1); load(); }, 220);
-    useVinaPageExport(
-    {
-      title: 'Nhật ký Gửi Outbound Webhook & Retry',
-      onExportExcel: () => downloadBinary('/api/v1/webhooks/outbound/export.xlsx', 'minipay-webhooks.xlsx'),
-      onExportPdf: () => downloadBinary('/api/v1/webhooks/outbound/export.pdf', 'minipay-webhooks.pdf'),
-    },
-    []
-  );
-
-  return () => clearTimeout(t);
+    return () => clearTimeout(t);
   }, [q]);
 
   const simulateSend = async (e: React.FormEvent) => {

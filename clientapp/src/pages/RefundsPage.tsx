@@ -48,16 +48,7 @@ export const RefundsPage: React.FC<{ onFlash: (t: string, ok?: boolean) => void;
 
   useEffect(() => {
     const t = setTimeout(() => { setPage(1); load(); }, 220);
-    useVinaPageExport(
-    {
-      title: 'Hoàn tiền Toàn phần & Một phần',
-      onExportExcel: () => downloadBinary('/api/v1/refunds/export.xlsx', 'minipay-hoan-tien.xlsx'),
-      onExportPdf: () => downloadBinary('/api/v1/refunds/export.pdf', 'minipay-hoan-tien.pdf'),
-    },
-    []
-  );
-
-  return () => clearTimeout(t);
+    return () => clearTimeout(t);
   }, [q]);
 
   const openCreateModal = async () => {
