@@ -132,30 +132,6 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ authenticated, sessi
     ];
   }, [wf, settlement, bi]);
 
-  if (authRequired) {
-    return (
-      <>
-        <VinaWorkflowMap
-          title="Chu trình Cổng Thanh toán & Quyết toán Escrow TT40 (7 Bước)"
-          subtitle="Đăng nhập ở góc trên bên phải để tải số liệu trực tiếp và thao tác từng bước trong luồng nghiệp vụ."
-          steps={workflowSteps}
-          activeStepId="b1"
-          onSelectStep={(step) => step?.to && navigate(step.to)}
-        />
-        <div className="card">
-          <h3 className="card-title">Yêu cầu xác thực phiên làm việc</h3>
-          <p className="muted" style={{ marginTop: 8 }}>
-            Vui lòng bấm nút <strong>Đăng nhập</strong> ở góc trên bên phải để xem dữ liệu giao dịch thanh toán, đối soát ngân hàng và báo cáo tài chính.
-          </p>
-        </div>
-      </>
-    );
-  }
-
-  const maxChannelGross = Math.max(1, ...(bi?.channelBreakdown || []).map((c: any) => c.grossVolume || 0));
-  const escrowSumBuckets = (bi?.availableBalance || 0) + (bi?.reserveBalance || 0) + (bi?.disputeHoldBalance || 0);
-  const escrowVariance = (bi?.escrowBalance || 0) - escrowSumBuckets;
-
   useVinaPageExport(
     !authRequired
       ? {
@@ -204,6 +180,30 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ authenticated, sessi
       : null,
     [authRequired, payments]
   );
+
+  if (authRequired) {
+    return (
+      <>
+        <VinaWorkflowMap
+          title="Chu trình Cổng Thanh toán & Quyết toán Escrow TT40 (7 Bước)"
+          subtitle="Đăng nhập ở góc trên bên phải để tải số liệu trực tiếp và thao tác từng bước trong luồng nghiệp vụ."
+          steps={workflowSteps}
+          activeStepId="b1"
+          onSelectStep={(step) => step?.to && navigate(step.to)}
+        />
+        <div className="card">
+          <h3 className="card-title">Yêu cầu xác thực phiên làm việc</h3>
+          <p className="muted" style={{ marginTop: 8 }}>
+            Vui lòng bấm nút <strong>Đăng nhập</strong> ở góc trên bên phải để xem dữ liệu giao dịch thanh toán, đối soát ngân hàng và báo cáo tài chính.
+          </p>
+        </div>
+      </>
+    );
+  }
+
+  const maxChannelGross = Math.max(1, ...(bi?.channelBreakdown || []).map((c: any) => c.grossVolume || 0));
+  const escrowSumBuckets = (bi?.availableBalance || 0) + (bi?.reserveBalance || 0) + (bi?.disputeHoldBalance || 0);
+  const escrowVariance = (bi?.escrowBalance || 0) - escrowSumBuckets;
 
   return (
     <>
