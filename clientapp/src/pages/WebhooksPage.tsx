@@ -147,10 +147,10 @@ export const WebhooksPage: React.FC<{ onFlash: (t: string, ok?: boolean) => void
           <>
             <select className="select" value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }}>
               <option value="">Tất cả trạng thái</option>
-              <option value="Delivered">Delivered</option>
-              <option value="Retrying">Retrying</option>
-              <option value="Failed">Failed</option>
-              <option value="DeadLetter">DeadLetter</option>
+              <option value="Delivered">Đã giao</option>
+              <option value="Retrying">Đang thử lại</option>
+              <option value="Failed">Thất bại</option>
+              <option value="DeadLetter">Hàng đợi lỗi</option>
             </select>
             <select className="select" value={eventType} onChange={(e) => { setEventType(e.target.value); setPage(1); }}>
               <option value="">Tất cả sự kiện</option>
