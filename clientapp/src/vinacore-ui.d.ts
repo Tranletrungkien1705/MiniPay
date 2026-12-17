@@ -112,3 +112,12 @@ export interface VinaSkyTopbarProps {
 }
 
 export const VinaSkyTopbar: React.FC<VinaSkyTopbarProps>;
+
+export const VinaKpiStrip: React.FC<any>;
+export const VinaListToolbar: React.FC<any>;
+export const VinaSavedViewsBar: React.FC<any>;
+export const VinaFloatingBulkBar: React.FC<any>;
+export const VinaAuditDiffDrawer: React.FC<any>;
+export const VinaEmptyState: React.FC<any>;
+export const VinaSkeletonTable: React.FC<any>;
+export function computeVinaFieldDiffs(beforeObj: any, afterObj: any, fieldLabels?: Record<string, string>): any[];

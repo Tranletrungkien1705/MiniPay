@@ -48,7 +48,7 @@ public static class EnterpriseFlowEndpoints
                     p.ExpiresAt, p.ReceivedAmount, p.RefundedAmount,
                     p.PlatformFeeAmount, p.VatOnFeeAmount, p.NetAmount,
                     p.VietQrPayload, p.IsReconciled, p.ReconciledBatchId, p.SettlementBatchId
-                }).ToListAsync();
+                }).AsNoTracking().ToListAsync();
 
             return Results.Ok(new { items, totalCount, page, pageSize, totalPages });
         });
@@ -128,7 +128,7 @@ public static class EnterpriseFlowEndpoints
             if (p is null) return Results.NotFound(new { error = $"Không tìm thấy giao dịch #{id}." });
 
             var refunds = await db.RefundRequests.Where(r => r.PaymentIntentId == id && r.OrgId == tc.OrgId)
-                .OrderByDescending(r => r.CreatedAt).ToListAsync();
+                .OrderByDescending(r => r.CreatedAt).AsNoTracking().ToListAsync();
             var chargebacks = await db.ChargebackCases.Where(c => c.PaymentIntentId == id && c.OrgId == tc.OrgId)
                 .OrderByDescending(c => c.OpenedAt).ToListAsync();
 
@@ -142,7 +142,7 @@ public static class EnterpriseFlowEndpoints
             var ledgerRows = await db.LedgerEntries
                 .Where(l => (l.OrgId == tc.OrgId || l.OrgId == null) &&
                     (l.RefId == p.TxnRef || refundCodes.Contains(l.RefId) || cbCodes.Contains(l.RefId)))
-                .OrderByDescending(l => l.CreatedAt).Take(50).ToListAsync();
+                .OrderByDescending(l => l.CreatedAt).Take(50).AsNoTracking().ToListAsync();
 
             var reconcileDetails = await db.ReconcileDetails
                 .Where(d => d.OrgId == tc.OrgId && (d.PaymentIntentId == id || d.TxnRef == p.TxnRef))
@@ -171,7 +171,7 @@ public static class EnterpriseFlowEndpoints
 
             var feeAudits = await db.BankFeeAuditItems
                 .Where(a => a.OrgId == tc.OrgId && a.PaymentTxnRef == p.TxnRef)
-                .OrderByDescending(a => a.AuditedAt).ToListAsync();
+                .OrderByDescending(a => a.AuditedAt).AsNoTracking().ToListAsync();
 
             var webhooks = await db.OutboundWebhookLogs
                 .Where(w => w.OrgId == tc.OrgId && (w.RefId == p.TxnRef || w.RefId == p.OrderId))
@@ -181,7 +181,7 @@ public static class EnterpriseFlowEndpoints
             var auditLogs = await db.AuditLogs
                 .Where(a => (a.OrgId == tc.OrgId || a.OrgId == null) &&
                     (a.EntityId == p.TxnRef || a.EntityId == idStr || refundCodes.Contains(a.EntityId) || cbCodes.Contains(a.EntityId)))
-                .OrderByDescending(a => a.CreatedAt).Take(40).ToListAsync();
+                .OrderByDescending(a => a.CreatedAt).Take(40).AsNoTracking().ToListAsync();
 
             var reasonCodes = await db.ReasonCodes
                 .Where(rc => rc.IsActive && (rc.Category == "Refund" || rc.Category == "Chargeback"))
@@ -324,7 +324,7 @@ public static class EnterpriseFlowEndpoints
             if (!string.IsNullOrWhiteSpace(q))
             {
                 var ql = q.Trim().ToLowerInvariant();
-                var all = await query.OrderByDescending(x => x.r.CreatedAt).ToListAsync();
+                var all = await query.OrderByDescending(x => x.r.CreatedAt).AsNoTracking().ToListAsync();
                 var filtered = all.Where(x =>
                     x.r.RefundCode.Contains(ql, StringComparison.OrdinalIgnoreCase) ||
                     x.TxnRef.Contains(ql, StringComparison.OrdinalIgnoreCase) ||
@@ -335,7 +335,7 @@ public static class EnterpriseFlowEndpoints
             var totalCount = await query.CountAsync();
             var totalPages = Math.Max(1, (int)Math.Ceiling(totalCount / (double)pageSize));
             if (page > totalPages) page = totalPages;
-            var rows = await query.OrderByDescending(x => x.r.CreatedAt).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
+            var rows = await query.OrderByDescending(x => x.r.CreatedAt).Skip((page - 1) * pageSize).Take(pageSize).AsNoTracking().ToListAsync();
             return Results.Ok(new { items = rows.Select(MapRefund), totalCount, page, pageSize, totalPages });
 
             object MapRefund(dynamic x) => new
@@ -451,7 +451,7 @@ public static class EnterpriseFlowEndpoints
                               join p in db.Payments on r.PaymentIntentId equals p.Id
                               where r.OrgId == tc.OrgId
                               orderby r.CreatedAt descending
-                              select new { r, p.TxnRef, p.OrderId }).ToListAsync();
+                              select new { r, p.TxnRef, p.OrderId }).AsNoTracking().ToListAsync();
             var bytes = exp.BuildGenericTableExcel("HoanTien",
                 ["Mã hoàn tiền", "Mã GD gốc", "Mã đơn", "Loại", "Số tiền hoàn (VND)", "Kênh hoàn", "Mã lý do", "Trạng thái", "Người tạo", "Người duyệt", "Ngày tạo"],
                 list.Select(x => new object?[] { x.r.RefundCode, x.TxnRef, x.OrderId, x.r.RefundType, x.r.Amount, x.r.RefundChannel, x.r.ReasonCode, x.r.Status.ToString(), x.r.MakerUser, x.r.CheckerUser ?? "-", x.r.CreatedAt.ToString("yyyy-MM-dd HH:mm") }));
@@ -464,7 +464,7 @@ public static class EnterpriseFlowEndpoints
                               join p in db.Payments on r.PaymentIntentId equals p.Id
                               where r.OrgId == tc.OrgId
                               orderby r.CreatedAt descending
-                              select new { r, p.TxnRef }).ToListAsync();
+                              select new { r, p.TxnRef }).AsNoTracking().ToListAsync();
             var totalRefunded = list.Where(x => x.r.Status == RefundStatus.Refunded).Sum(x => x.r.Amount);
             var bytes = exp.BuildTablePdf(
                 "DANH SÁCH YÊU CẦU HOÀN TIỀN (REFUND WORKFLOW)",
@@ -486,7 +486,7 @@ public static class EnterpriseFlowEndpoints
                               join p in db.Payments on c.PaymentIntentId equals p.Id
                               where c.OrgId == tc.OrgId
                               orderby c.OpenedAt descending
-                              select new { c, p.TxnRef, p.OrderId, p.Provider }).ToListAsync();
+                              select new { c, p.TxnRef, p.OrderId, p.Provider }).AsNoTracking().ToListAsync();
 
             if (!string.IsNullOrWhiteSpace(status) && Enum.TryParse<ChargebackStatus>(status, true, out var st))
                 rows = rows.Where(x => x.c.Status == st).ToList();
@@ -578,7 +578,7 @@ public static class EnterpriseFlowEndpoints
                               join p in db.Payments on c.PaymentIntentId equals p.Id
                               where c.OrgId == tc.OrgId
                               orderby c.OpenedAt descending
-                              select new { c, p.TxnRef }).ToListAsync();
+                              select new { c, p.TxnRef }).AsNoTracking().ToListAsync();
             var bytes = exp.BuildGenericTableExcel("KhieuNaiChargeback",
                 ["Mã hồ sơ", "Mã tra soát NH", "Mã GD gốc", "Mã lý do", "Số tiền tranh chấp", "Phí phạt", "Trạng thái", "Hạn SLA", "Ghi chú chứng từ"],
                 list.Select(x => new object?[] { x.c.CaseCode, x.c.NetworkCaseRef, x.TxnRef, x.c.ReasonCode, x.c.DisputeAmount, x.c.PenaltyFeeAmount, x.c.Status.ToString(), x.c.SlaDeadlineAt.ToString("yyyy-MM-dd"), x.c.EvidenceSummary ?? "" }));
@@ -591,7 +591,7 @@ public static class EnterpriseFlowEndpoints
                               join p in db.Payments on c.PaymentIntentId equals p.Id
                               where c.OrgId == tc.OrgId
                               orderby c.OpenedAt descending
-                              select new { c, p.TxnRef }).ToListAsync();
+                              select new { c, p.TxnRef }).AsNoTracking().ToListAsync();
             var bytes = exp.BuildTablePdf(
                 "HÀNG ĐỢI KHIẾU NẠI & TRANH CHẤP (CHARGEBACK DISPUTE QUEUE)",
                 $"Tổng hồ sơ: {list.Count} | Đang mở/chờ xử lý: {list.Count(x => x.c.Status is ChargebackStatus.Opened or ChargebackStatus.EvidenceRequested or ChargebackStatus.SubmittedToIssuer)}",
@@ -666,7 +666,7 @@ public static class EnterpriseFlowEndpoints
 
         g.MapGet("/reconcile/batches/export.pdf", async (AppDbContext db, ITenantContext tc, ExportService exp) =>
         {
-            var batches = await db.ReconcileBatches.Where(b => b.OrgId == tc.OrgId).OrderByDescending(b => b.CreatedAt).ToListAsync();
+            var batches = await db.ReconcileBatches.AsNoTracking().Where(b => b.OrgId == tc.OrgId).OrderByDescending(b => b.CreatedAt).ToListAsync();
             var totalRec = batches.Sum(b => b.TotalRecords);
             var matched = batches.Sum(b => b.MatchedCount);
             var rate = totalRec > 0 ? Math.Round(matched * 100.0 / totalRec, 1) : 0;
@@ -692,7 +692,7 @@ public static class EnterpriseFlowEndpoints
 
             var totalCount = await q.CountAsync();
             var totalPages = Math.Max(1, (int)Math.Ceiling(totalCount / (double)pageSize));
-            var rows = await q.OrderByDescending(s => s.CreatedAt).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
+            var rows = await q.OrderByDescending(s => s.CreatedAt).Skip((page - 1) * pageSize).Take(pageSize).AsNoTracking().ToListAsync();
             return Results.Ok(new
             {
                 items = rows.Select(s => new
@@ -733,7 +733,7 @@ public static class EnterpriseFlowEndpoints
                     po.Remark, po.Channel, po.BankTraceNo, status = po.Status.ToString(),
                     po.RequiresTwoFactor, po.MakerUser, po.CheckerUser,
                     po.CreatedAt, po.ApprovedAt, po.ExecutedAt, po.FailureReason
-                }).ToListAsync();
+                }).AsNoTracking().ToListAsync();
 
             var splits = await db.SplitDisbursements
                 .Where(sp => sp.OrgId == tc.OrgId && (sp.SourceRefCode == s.SettlementCode || paymentRefs.Contains(sp.SourceRefCode)))
@@ -741,7 +741,7 @@ public static class EnterpriseFlowEndpoints
 
             var reserves = await db.RollingReserveHolds
                 .Where(r => r.OrgId == tc.OrgId && r.SettlementBatchCode == s.SettlementCode)
-                .OrderByDescending(r => r.CreatedAt).ToListAsync();
+                .OrderByDescending(r => r.CreatedAt).AsNoTracking().ToListAsync();
             foreach (var h in reserves.Where(x => x.Status == "Held" && x.ReleaseDueAt <= DateTime.Now))
                 h.Status = "Matured";
 
@@ -755,7 +755,7 @@ public static class EnterpriseFlowEndpoints
             var ledgerRows = await db.LedgerEntries
                 .Where(l => (l.OrgId == tc.OrgId || l.OrgId == null) &&
                     (l.RefId == s.SettlementCode || reserveCodes.Contains(l.RefId) || splitCodes.Contains(l.RefId)))
-                .OrderByDescending(l => l.CreatedAt).Take(60).ToListAsync();
+                .OrderByDescending(l => l.CreatedAt).Take(60).AsNoTracking().ToListAsync();
 
             var auditLogs = await db.AuditLogs
                 .Where(a => (a.OrgId == tc.OrgId || a.OrgId == null) && a.EntityId == s.SettlementCode)
@@ -929,7 +929,7 @@ public static class EnterpriseFlowEndpoints
 
         g.MapGet("/settlements/export.xlsx", async (AppDbContext db, ITenantContext tc, ExportService exp) =>
         {
-            var rows = await db.SettlementBatches.Where(s => s.OrgId == tc.OrgId).OrderByDescending(s => s.CreatedAt).ToListAsync();
+            var rows = await db.SettlementBatches.AsNoTracking().Where(s => s.OrgId == tc.OrgId).OrderByDescending(s => s.CreatedAt).ToListAsync();
             var bytes = exp.BuildGenericTableExcel("QuyetToan",
                 ["Mã kỳ quyết toán", "Số GD", "Gross (VND)", "Phí MDR", "VAT", "Hoàn tiền", "Giữ Rolling Reserve", "Thực nhận Net (VND)", "Trạng thái", "Ngày tạo", "Ngày giải ngân"],
                 rows.Select(s => new object?[] { s.SettlementCode, s.TxCount, s.GrossAmount, s.MdrFeeTotal, s.VatTotal, s.RefundDeducted, s.ReserveHeld, s.NetPayoutAmount, s.Status.ToString(), s.CreatedAt.ToString("yyyy-MM-dd HH:mm"), s.SettledAt?.ToString("yyyy-MM-dd HH:mm") ?? "-" }));
@@ -938,7 +938,7 @@ public static class EnterpriseFlowEndpoints
 
         g.MapGet("/settlements/export.pdf", async (AppDbContext db, ITenantContext tc, ExportService exp) =>
         {
-            var rows = await db.SettlementBatches.Where(s => s.OrgId == tc.OrgId).OrderByDescending(s => s.CreatedAt).ToListAsync();
+            var rows = await db.SettlementBatches.AsNoTracking().Where(s => s.OrgId == tc.OrgId).OrderByDescending(s => s.CreatedAt).ToListAsync();
             var bytes = exp.BuildTablePdf(
                 "BẢNG KÊ QUYẾT TOÁN ĐỊNH KỲ T+N (SETTLEMENT BATCHES)",
                 $"Tổng kỳ: {rows.Count} | Tổng Gross: {rows.Sum(x => x.GrossAmount):N0} đ | Tổng Net giải ngân: {rows.Sum(x => x.NetPayoutAmount):N0} đ",
@@ -958,7 +958,7 @@ public static class EnterpriseFlowEndpoints
             var q = db.PayoutOrders.Where(p => p.OrgId == tc.OrgId);
             var totalCount = await q.CountAsync();
             var totalPages = Math.Max(1, (int)Math.Ceiling(totalCount / (double)pageSize));
-            var rows = await q.OrderByDescending(p => p.CreatedAt).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
+            var rows = await q.OrderByDescending(p => p.CreatedAt).Skip((page - 1) * pageSize).Take(pageSize).AsNoTracking().ToListAsync();
             return Results.Ok(new
             {
                 items = rows.Select(p => new
@@ -974,7 +974,7 @@ public static class EnterpriseFlowEndpoints
 
         g.MapGet("/payouts/export.xlsx", async (AppDbContext db, ITenantContext tc, ExportService exp) =>
         {
-            var rows = await db.PayoutOrders.Where(p => p.OrgId == tc.OrgId).OrderByDescending(p => p.CreatedAt).ToListAsync();
+            var rows = await db.PayoutOrders.AsNoTracking().Where(p => p.OrgId == tc.OrgId).OrderByDescending(p => p.CreatedAt).ToListAsync();
             var bytes = exp.BuildGenericTableExcel("LenhChiHo",
                 ["Mã lệnh chi", "Loại", "Kênh", "Số tiền (VND)", "Phí", "NH nhận", "Số TK nhận", "Chủ TK", "Mã Trace NH", "2FA QĐ2345", "Trạng thái", "Ngày thực hiện"],
                 rows.Select(p => new object?[] { p.PayoutCode, p.PayoutType, p.Channel, p.Amount, p.FeeAmount, p.DestBankCode, p.DestAccountNo, p.DestAccountName, p.BankTraceNo ?? "-", p.RequiresTwoFactor ? "Có" : "Không", p.Status.ToString(), p.ExecutedAt?.ToString("yyyy-MM-dd HH:mm") ?? "-" }));
@@ -983,7 +983,7 @@ public static class EnterpriseFlowEndpoints
 
         g.MapGet("/payouts/export.pdf", async (AppDbContext db, ITenantContext tc, ExportService exp) =>
         {
-            var rows = await db.PayoutOrders.Where(p => p.OrgId == tc.OrgId).OrderByDescending(p => p.CreatedAt).ToListAsync();
+            var rows = await db.PayoutOrders.AsNoTracking().Where(p => p.OrgId == tc.OrgId).OrderByDescending(p => p.CreatedAt).ToListAsync();
             var bytes = exp.BuildTablePdf(
                 "BÁO CÁO LỆNH CHI HỘ (NAPAS 24/7 & CITAD PAYOUTS)",
                 $"Tổng số lệnh: {rows.Count} | Tổng giá trị giải ngân: {rows.Sum(x => x.Amount):N0} đ",
@@ -999,7 +999,7 @@ public static class EnterpriseFlowEndpoints
         {
             pageSize = NormalizePageSize(pageSize);
             page = Math.Max(1, page);
-            var accounts = await db.LedgerAccounts.Where(a => a.OrgId == tc.OrgId || a.OrgId == null).OrderBy(a => a.BucketType).ToListAsync();
+            var accounts = await db.LedgerAccounts.AsNoTracking().Where(a => a.OrgId == tc.OrgId || a.OrgId == null).OrderBy(a => a.BucketType).ToListAsync();
             var eq = db.LedgerEntries.Where(e => e.OrgId == tc.OrgId || e.OrgId == null);
             var totalCount = await eq.CountAsync();
             var totalPages = Math.Max(1, (int)Math.Ceiling(totalCount / (double)pageSize));
@@ -1013,7 +1013,7 @@ public static class EnterpriseFlowEndpoints
 
         g.MapGet("/ledger/export.xlsx", async (AppDbContext db, ITenantContext tc, ExportService exp) =>
         {
-            var entries = await db.LedgerEntries.Where(e => e.OrgId == tc.OrgId || e.OrgId == null).OrderByDescending(e => e.CreatedAt).ToListAsync();
+            var entries = await db.LedgerEntries.AsNoTracking().Where(e => e.OrgId == tc.OrgId || e.OrgId == null).OrderByDescending(e => e.CreatedAt).ToListAsync();
             var bytes = exp.BuildGenericTableExcel("SoCaiKep",
                 ["Mã lô bút toán", "Chiều", "Số tiền (VND)", "Số dư trước", "Số dư sau", "Loại chứng từ", "Mã tham chiếu", "Diễn giải", "Người ghi", "Thời gian"],
                 entries.Select(e => new object?[] { e.JournalBatchId, e.Direction, e.Amount, e.BalanceBefore, e.BalanceAfter, e.RefType, e.RefId, e.Description, e.CreatedBy, e.CreatedAt.ToString("yyyy-MM-dd HH:mm") }));
@@ -1022,7 +1022,7 @@ public static class EnterpriseFlowEndpoints
 
         g.MapGet("/ledger/export.pdf", async (AppDbContext db, ITenantContext tc, ExportService exp) =>
         {
-            var accounts = await db.LedgerAccounts.Where(a => a.OrgId == tc.OrgId || a.OrgId == null).ToListAsync();
+            var accounts = await db.LedgerAccounts.AsNoTracking().Where(a => a.OrgId == tc.OrgId || a.OrgId == null).ToListAsync();
             var entries = await db.LedgerEntries.Where(e => e.OrgId == tc.OrgId || e.OrgId == null).OrderByDescending(e => e.CreatedAt).Take(100).ToListAsync();
             var escrow = accounts.Where(a => a.BucketType == LedgerBucket.EscrowAsset).Sum(a => a.Balance);
             var avail = accounts.Where(a => a.BucketType == LedgerBucket.Available).Sum(a => a.Balance);

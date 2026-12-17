@@ -15,6 +15,7 @@ import { SettlementsPage } from './pages/SettlementsPage';
 import { SettlementDetailPage } from './pages/SettlementDetailPage';
 import { MastersPage } from './pages/MastersPage';
 import { WebhooksPage } from './pages/WebhooksPage';
+import { WebhookDlqPage } from './pages/WebhookDlqPage.jsx';
 import { FeeAuditPage } from './pages/FeeAuditPage';
 
 function AppRoutes() {
@@ -121,6 +122,7 @@ function AppRoutes() {
           element={<SettlementDetailPage onFlash={onFlash} refreshTick={refreshTick} onChanged={bump} />}
         />
         <Route path="/webhooks" element={<WebhooksPage onFlash={onFlash} refreshTick={refreshTick} />} />
+        <Route path="/webhook-dlq" element={<WebhookDlqPage onFlash={onFlash} refreshTick={refreshTick} />} />
         <Route path="/fee-audit" element={<FeeAuditPage onFlash={onFlash} refreshTick={refreshTick} />} />
 
         <Route path="/masters/merchants" element={<MastersPage masterKey="merchants" onFlash={onFlash} />} />

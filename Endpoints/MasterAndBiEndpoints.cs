@@ -16,7 +16,7 @@ public static class MasterAndBiEndpoints
         g.MapGet("/masters/merchants", async (AppDbContext db, string? q, string? kybStatus, int page = 1, int pageSize = 15) =>
         {
             pageSize = NormalizePageSize(pageSize);
-            var list = await db.Orgs.OrderBy(o => o.CreatedAt).ToListAsync();
+            var list = await db.Orgs.AsNoTracking().OrderBy(o => o.CreatedAt).ToListAsync();
             if (!string.IsNullOrWhiteSpace(kybStatus) && Enum.TryParse<KybStatus>(kybStatus, true, out var ks))
                 list = list.Where(o => o.KybStatus == ks).ToList();
             if (!string.IsNullOrWhiteSpace(q))
@@ -126,7 +126,7 @@ public static class MasterAndBiEndpoints
 
         g.MapGet("/masters/merchants/export.xlsx", async (AppDbContext db, ExportService exp) =>
         {
-            var list = await db.Orgs.OrderBy(o => o.CreatedAt).ToListAsync();
+            var list = await db.Orgs.AsNoTracking().OrderBy(o => o.CreatedAt).ToListAsync();
             var bytes = exp.BuildGenericTableExcel("MerchantsKYB",
                 ["Mã Merchant", "Tên giao dịch", "Tên pháp lý", "MST", "ĐKKD", "MCC", "Đại diện PL", "KYB", "Rủi ro", "% Reserve", "Hạn mức Thu/ngày", "Trạng thái"],
                 list.Select(o => new object?[] { o.MerchantCode, o.Name, o.LegalName, o.TaxCode, o.BusinessLicenseNo, o.MccCode, o.RepresentativeName, o.KybStatus.ToString(), o.RiskTier.ToString(), o.RollingReservePercent, o.DailyPayInLimit, o.IsActive ? "Hoạt động" : "Khóa" }));
@@ -135,7 +135,7 @@ public static class MasterAndBiEndpoints
 
         g.MapGet("/masters/merchants/export.pdf", async (AppDbContext db, ExportService exp) =>
         {
-            var list = await db.Orgs.OrderBy(o => o.CreatedAt).ToListAsync();
+            var list = await db.Orgs.AsNoTracking().OrderBy(o => o.CreatedAt).ToListAsync();
             var bytes = exp.BuildTablePdf("DANH MỤC HỒ SƠ MERCHANT & ĐỊNH DANH KYB", $"Tổng Merchant: {list.Count}",
                 [("TỔNG MERCHANT", list.Count.ToString(), "#0F766E"), ("KYB VERIFIED", list.Count(o => o.KybStatus == KybStatus.Verified).ToString(), "#059669"), ("RỦI RO CAO", list.Count(o => o.RiskTier == RiskTier.High).ToString(), "#DC2626"), ("ĐANG HOẠT ĐỘNG", list.Count(o => o.IsActive).ToString(), "#0284C7")],
                 ["Mã MC", "Tên Merchant", "MST", "MCC", "Đại diện", "KYB", "Rủi ro", "Reserve %", "Hạn mức thu/ngày"],
@@ -149,7 +149,7 @@ public static class MasterAndBiEndpoints
         g.MapGet("/masters/bank-accounts", async (AppDbContext db, string? q, string? purpose, int page = 1, int pageSize = 15) =>
         {
             pageSize = NormalizePageSize(pageSize);
-            var list = await db.BankAccounts.OrderBy(b => b.Id).ToListAsync();
+            var list = await db.BankAccounts.AsNoTracking().OrderBy(b => b.Id).ToListAsync();
             if (!string.IsNullOrWhiteSpace(purpose)) list = list.Where(b => b.Purpose.Equals(purpose, StringComparison.OrdinalIgnoreCase)).ToList();
             if (!string.IsNullOrWhiteSpace(q))
             {
@@ -185,7 +185,7 @@ public static class MasterAndBiEndpoints
         });
         g.MapGet("/masters/bank-accounts/export.xlsx", async (AppDbContext db, ExportService exp) =>
         {
-            var list = await db.BankAccounts.OrderBy(b => b.Id).ToListAsync();
+            var list = await db.BankAccounts.AsNoTracking().OrderBy(b => b.Id).ToListAsync();
             var bytes = exp.BuildGenericTableExcel("TaiKhoanNganHang",
                 ["Mã TK", "Sở hữu", "Ngân hàng", "BIN", "Số tài khoản", "Chủ tài khoản", "Chi nhánh", "Mục đích", "Xác thực", "Mặc định", "Hoạt động"],
                 list.Select(b => new object?[] { b.AccountCode, b.OwnerType, b.BankCode, b.BankBin, b.AccountNumber, b.AccountHolderName, b.BranchName, b.Purpose, b.VerificationStatus, b.IsDefault ? "Có" : "Không", b.IsActive ? "Có" : "Không" }));
@@ -207,7 +207,7 @@ public static class MasterAndBiEndpoints
         g.MapGet("/masters/channels", async (AppDbContext db, string? q, string? channelCode, int page = 1, int pageSize = 15) =>
         {
             pageSize = NormalizePageSize(pageSize);
-            var list = await db.PaymentChannelConfigs.OrderBy(c => c.RoutingPriority).ToListAsync();
+            var list = await db.PaymentChannelConfigs.AsNoTracking().OrderBy(c => c.RoutingPriority).ToListAsync();
             if (!string.IsNullOrWhiteSpace(channelCode)) list = list.Where(c => c.ChannelCode.Equals(channelCode, StringComparison.OrdinalIgnoreCase)).ToList();
             if (!string.IsNullOrWhiteSpace(q))
             {
@@ -243,7 +243,7 @@ public static class MasterAndBiEndpoints
         });
         g.MapGet("/masters/channels/export.xlsx", async (AppDbContext db, ExportService exp) =>
         {
-            var list = await db.PaymentChannelConfigs.OrderBy(c => c.RoutingPriority).ToListAsync();
+            var list = await db.PaymentChannelConfigs.AsNoTracking().OrderBy(c => c.RoutingPriority).ToListAsync();
             var bytes = exp.BuildGenericTableExcel("KenhThanhToan",
                 ["Mã cấu hình", "Kênh", "Tên hiển thị", "Phương thức", "Môi trường", "TMN / Partner", "Timeout (phút)", "Trần 1 GD (VND)", "Ưu tiên", "Bảo trì", "Hoạt động"],
                 list.Select(c => new object?[] { c.ConfigCode, c.ChannelCode, c.DisplayName, c.MethodType, c.Environment, c.PartnerOrTmnCode, c.PaymentTimeoutMinutes, c.MaxSingleTxAmount, c.RoutingPriority, c.IsMaintenance ? "Có" : "Không", c.IsActive ? "Có" : "Không" }));
@@ -265,7 +265,7 @@ public static class MasterAndBiEndpoints
         g.MapGet("/masters/fee-schedules", async (AppDbContext db, string? q, string? channelCode, int page = 1, int pageSize = 15) =>
         {
             pageSize = NormalizePageSize(pageSize);
-            var list = await db.FeeSchedules.OrderBy(f => f.Id).ToListAsync();
+            var list = await db.FeeSchedules.AsNoTracking().OrderBy(f => f.Id).ToListAsync();
             if (!string.IsNullOrWhiteSpace(channelCode)) list = list.Where(f => f.ChannelCode.Equals(channelCode, StringComparison.OrdinalIgnoreCase)).ToList();
             if (!string.IsNullOrWhiteSpace(q))
             {
@@ -299,7 +299,7 @@ public static class MasterAndBiEndpoints
         });
         g.MapGet("/masters/fee-schedules/export.xlsx", async (AppDbContext db, ExportService exp) =>
         {
-            var list = await db.FeeSchedules.OrderBy(f => f.Id).ToListAsync();
+            var list = await db.FeeSchedules.AsNoTracking().OrderBy(f => f.Id).ToListAsync();
             var bytes = exp.BuildGenericTableExcel("BieuPhiMDR",
                 ["Mã biểu phí", "Tên gói", "Kênh", "Loại GD", "Cách tính", "MDR (%)", "Phí cố định", "Giá vốn (%)", "VAT (%)", "Chịu phí", "Hoàn phí", "Hoạt động"],
                 list.Select(f => new object?[] { f.FeeCode, f.FeeName, f.ChannelCode, f.TxType, f.CalcMode, f.MdrPercent, f.FixedFeeVnd, f.CostRatePercent, f.VatPercent, f.FeeBearer, f.RefundFeePolicy, f.IsActive ? "Có" : "Không" }));
@@ -321,7 +321,7 @@ public static class MasterAndBiEndpoints
         g.MapGet("/masters/settlement-schedules", async (AppDbContext db, string? q, int page = 1, int pageSize = 15) =>
         {
             pageSize = NormalizePageSize(pageSize);
-            var list = await db.SettlementSchedules.OrderBy(s => s.SettlementLagDays).ToListAsync();
+            var list = await db.SettlementSchedules.AsNoTracking().OrderBy(s => s.SettlementLagDays).ToListAsync();
             if (!string.IsNullOrWhiteSpace(q))
                 list = list.Where(s => s.ScheduleCode.Contains(q.Trim(), StringComparison.OrdinalIgnoreCase) || s.ScheduleName.Contains(q.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
             return Results.Ok(Paginate(list, page, pageSize));
@@ -351,7 +351,7 @@ public static class MasterAndBiEndpoints
         });
         g.MapGet("/masters/settlement-schedules/export.xlsx", async (AppDbContext db, ExportService exp) =>
         {
-            var list = await db.SettlementSchedules.OrderBy(s => s.SettlementLagDays).ToListAsync();
+            var list = await db.SettlementSchedules.AsNoTracking().OrderBy(s => s.SettlementLagDays).ToListAsync();
             var bytes = exp.BuildGenericTableExcel("LichQuyetToan",
                 ["Mã lịch", "Tên chu kỳ", "Tần suất", "T+N (ngày)", "Giờ Cut-off", "Giờ Chi hộ", "Bỏ T7/CN", "Ngưỡng chi tối thiểu", "Auto tạo lô", "Hoạt động"],
                 list.Select(s => new object?[] { s.ScheduleCode, s.ScheduleName, s.Frequency, s.SettlementLagDays, s.CutOffTime, s.PayoutExecutionTime, s.SkipWeekends ? "Có" : "Không", s.MinPayoutThresholdVnd, s.AutoGenerateSettlement ? "Có" : "Không", s.IsActive ? "Có" : "Không" }));
@@ -373,7 +373,7 @@ public static class MasterAndBiEndpoints
         g.MapGet("/masters/bank-parsers", async (AppDbContext db, string? q, int page = 1, int pageSize = 15) =>
         {
             pageSize = NormalizePageSize(pageSize);
-            var list = await db.BankCatalogAndParsers.OrderBy(b => b.BankCode).ToListAsync();
+            var list = await db.BankCatalogAndParsers.AsNoTracking().OrderBy(b => b.BankCode).ToListAsync();
             if (!string.IsNullOrWhiteSpace(q))
             {
                 var ql = q.Trim();
@@ -404,7 +404,7 @@ public static class MasterAndBiEndpoints
         });
         g.MapGet("/masters/bank-parsers/export.xlsx", async (AppDbContext db, ExportService exp) =>
         {
-            var list = await db.BankCatalogAndParsers.OrderBy(b => b.BankCode).ToListAsync();
+            var list = await db.BankCatalogAndParsers.AsNoTracking().OrderBy(b => b.BankCode).ToListAsync();
             var bytes = exp.BuildGenericTableExcel("NganHangNAPAS",
                 ["Mã NH", "NAPAS BIN", "Tên ngắn", "Tên đầy đủ", "Định dạng sao kê", "Dòng Header", "Cột Mã GD", "Cột Ghi có", "Cột Nội dung", "Trần 24/7"],
                 list.Select(b => new object?[] { b.BankCode, b.NapasBin, b.ShortName, b.FullNameVi, b.StatementFileFormat, b.HeaderRowIndex, b.ColBankTxnNo, b.ColCreditAmount, b.ColRemark, b.Max247SingleLimit }));
@@ -426,7 +426,7 @@ public static class MasterAndBiEndpoints
         g.MapGet("/masters/reason-codes", async (AppDbContext db, string? q, string? category, int page = 1, int pageSize = 15) =>
         {
             pageSize = NormalizePageSize(pageSize);
-            var list = await db.ReasonCodes.OrderBy(r => r.Category).ThenBy(r => r.Code).ToListAsync();
+            var list = await db.ReasonCodes.AsNoTracking().OrderBy(r => r.Category).ThenBy(r => r.Code).ToListAsync();
             if (!string.IsNullOrWhiteSpace(category)) list = list.Where(r => r.Category.Equals(category, StringComparison.OrdinalIgnoreCase)).ToList();
             if (!string.IsNullOrWhiteSpace(q))
                 list = list.Where(r => r.Code.Contains(q.Trim(), StringComparison.OrdinalIgnoreCase) || r.TitleVi.Contains(q.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
@@ -454,7 +454,7 @@ public static class MasterAndBiEndpoints
         });
         g.MapGet("/masters/reason-codes/export.xlsx", async (AppDbContext db, ExportService exp) =>
         {
-            var list = await db.ReasonCodes.OrderBy(r => r.Category).ToListAsync();
+            var list = await db.ReasonCodes.AsNoTracking().OrderBy(r => r.Category).ToListAsync();
             var bytes = exp.BuildGenericTableExcel("MaLyDo",
                 ["Mã lý do", "Nhóm", "Tổ chức thẻ/Mạng", "Tên lý do", "Hướng dẫn chứng từ", "SLA (ngày)", "Bắt buộc chứng từ", "Duyệt Checker", "Phí phạt mặc định"],
                 list.Select(r => new object?[] { r.Code, r.Category, r.NetworkScheme, r.TitleVi, r.DescriptionVi, r.SlaResponseDays, r.RequireEvidenceAttachment ? "Có" : "Không", r.RequireCheckerApproval ? "Có" : "Không", r.DefaultPenaltyFeeVnd }));
@@ -476,7 +476,7 @@ public static class MasterAndBiEndpoints
         g.MapGet("/masters/risk-rules", async (AppDbContext db, string? q, string? severity, int page = 1, int pageSize = 15) =>
         {
             pageSize = NormalizePageSize(pageSize);
-            var list = await db.RiskRules.OrderBy(r => r.Id).ToListAsync();
+            var list = await db.RiskRules.AsNoTracking().OrderBy(r => r.Id).ToListAsync();
             if (!string.IsNullOrWhiteSpace(severity)) list = list.Where(r => r.Severity.Equals(severity, StringComparison.OrdinalIgnoreCase)).ToList();
             if (!string.IsNullOrWhiteSpace(q))
                 list = list.Where(r => r.RuleCode.Contains(q.Trim(), StringComparison.OrdinalIgnoreCase) || r.RuleName.Contains(q.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
@@ -503,7 +503,7 @@ public static class MasterAndBiEndpoints
         });
         g.MapGet("/masters/risk-rules/export.xlsx", async (AppDbContext db, ExportService exp) =>
         {
-            var list = await db.RiskRules.OrderBy(r => r.Id).ToListAsync();
+            var list = await db.RiskRules.AsNoTracking().OrderBy(r => r.Id).ToListAsync();
             var bytes = exp.BuildGenericTableExcel("QuyTacRuiRo",
                 ["Mã luật", "Tên quy tắc", "Loại", "Luồng", "Kênh", "Ngưỡng", "Cửa sổ (phút)", "Hành động", "Mức độ", "Số lần khớp", "Đang bật"],
                 list.Select(r => new object?[] { r.RuleCode, r.RuleName, r.RuleType, r.TargetFlow, r.ChannelFilter ?? "ALL", r.ThresholdValue, r.WindowMinutes, r.Action, r.Severity, r.HitCount, r.IsActive ? "Có" : "Không" }));
@@ -527,7 +527,7 @@ public static class MasterAndBiEndpoints
             var orgId = tc.OrgId;
             var merchantsCount = await db.Orgs.CountAsync(o => o.IsActive);
             var activeChannelsCount = await db.PaymentChannelConfigs.CountAsync(c => c.OrgId == orgId && c.IsActive);
-            var payments = await db.Payments.Where(p => p.OrgId == orgId).ToListAsync();
+            var payments = await db.Payments.AsNoTracking().Where(p => p.OrgId == orgId).ToListAsync();
             var pendingPayments = payments.Count(p => p.Status is PayStatus.Initiated or PayStatus.Pending or PayStatus.Authorized);
             var paidPayments = payments.Count(p => p.Status == PayStatus.Paid);
             var settledPayments = payments.Count(p => p.Status == PayStatus.SettledToBank);
@@ -601,7 +601,7 @@ public static class MasterAndBiEndpoints
 
     private static async Task<BiSnapshot> BuildBiSnapshotAsync(AppDbContext db, Guid orgId)
     {
-        var payments = await db.Payments.Where(p => p.OrgId == orgId).ToListAsync();
+        var payments = await db.Payments.AsNoTracking().Where(p => p.OrgId == orgId).ToListAsync();
         var refunds = await db.RefundRequests.Where(r => r.OrgId == orgId).ToListAsync();
         var chargebacks = await db.ChargebackCases.Where(c => c.OrgId == orgId).ToListAsync();
         var batches = await db.ReconcileBatches.Include(b => b.Details).Where(b => b.OrgId == orgId).ToListAsync();

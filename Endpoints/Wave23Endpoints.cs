@@ -20,7 +20,7 @@ public static class Wave23Endpoints
         g.MapGet("/split-payouts/rules", async (AppDbContext db, ITenantContext tc, string? q, int page = 1, int pageSize = 15) =>
         {
             pageSize = NormalizePageSize(pageSize);
-            var list = await db.SplitPayoutRules.Where(r => r.OrgId == tc.OrgId).OrderBy(r => r.Id).ToListAsync();
+            var list = await db.SplitPayoutRules.AsNoTracking().Where(r => r.OrgId == tc.OrgId).OrderBy(r => r.Id).ToListAsync();
             if (!string.IsNullOrWhiteSpace(q))
             {
                 var ql = q.Trim();
@@ -62,7 +62,7 @@ public static class Wave23Endpoints
         g.MapGet("/split-payouts", async (AppDbContext db, ITenantContext tc, string? q, int page = 1, int pageSize = 15) =>
         {
             pageSize = NormalizePageSize(pageSize);
-            var list = await db.SplitDisbursements.Where(d => d.OrgId == tc.OrgId).OrderByDescending(d => d.CreatedAt).ToListAsync();
+            var list = await db.SplitDisbursements.AsNoTracking().Where(d => d.OrgId == tc.OrgId).OrderByDescending(d => d.CreatedAt).ToListAsync();
             if (!string.IsNullOrWhiteSpace(q))
             {
                 var ql = q.Trim();
@@ -181,7 +181,7 @@ public static class Wave23Endpoints
 
         g.MapGet("/split-payouts/export.xlsx", async (AppDbContext db, ITenantContext tc, ExportService exp) =>
         {
-            var rows = await db.SplitDisbursements.Where(x => x.OrgId == tc.OrgId).OrderByDescending(x => x.CreatedAt).ToListAsync();
+            var rows = await db.SplitDisbursements.AsNoTracking().Where(x => x.OrgId == tc.OrgId).OrderByDescending(x => x.CreatedAt).ToListAsync();
             var bytes = exp.BuildGenericTableExcel("ChiaTienMarketplace",
                 ["Mã lô chia", "Quy tắc", "Chứng từ nguồn", "Gross (VND)", "Phí sàn (VND)", "Merchant chính (VND)", "Đối tác phụ (VND)", "Tên đối tác", "Trạng thái", "Ngày tạo"],
                 rows.Select(x => new object?[] { x.SplitBatchCode, x.RuleCode, x.SourceRefCode, x.GrossAmount, x.PlatformFeeAmount, x.PrimaryMerchantAmount, x.PartnerShareAmount, x.PartnerName, x.Status, x.CreatedAt.ToString("yyyy-MM-dd HH:mm") }));
@@ -190,7 +190,7 @@ public static class Wave23Endpoints
 
         g.MapGet("/split-payouts/export.pdf", async (AppDbContext db, ITenantContext tc, ExportService exp) =>
         {
-            var rows = await db.SplitDisbursements.Where(x => x.OrgId == tc.OrgId).OrderByDescending(x => x.CreatedAt).ToListAsync();
+            var rows = await db.SplitDisbursements.AsNoTracking().Where(x => x.OrgId == tc.OrgId).OrderByDescending(x => x.CreatedAt).ToListAsync();
             var bytes = exp.BuildTablePdf(
                 "BÁO CÁO CHIA TIỀN MARKETPLACE ĐA BÊN (SPLIT PAYOUTS)",
                 $"Tổng lô chia: {rows.Count} | Tổng Gross: {rows.Sum(x => x.GrossAmount):N0} đ",
@@ -206,7 +206,7 @@ public static class Wave23Endpoints
         g.MapGet("/escrow/reserves", async (AppDbContext db, ITenantContext tc, string? status, string? q, int page = 1, int pageSize = 15) =>
         {
             pageSize = NormalizePageSize(pageSize);
-            var all = await db.RollingReserveHolds.Where(x => x.OrgId == tc.OrgId).OrderByDescending(x => x.CreatedAt).ToListAsync();
+            var all = await db.RollingReserveHolds.AsNoTracking().Where(x => x.OrgId == tc.OrgId).OrderByDescending(x => x.CreatedAt).ToListAsync();
             foreach (var h in all.Where(x => x.Status == "Held" && x.ReleaseDueAt <= DateTime.Now))
                 h.Status = "Matured";
 
@@ -318,7 +318,7 @@ public static class Wave23Endpoints
 
         g.MapGet("/escrow/reserves/export.xlsx", async (AppDbContext db, ITenantContext tc, ExportService exp) =>
         {
-            var rows = await db.RollingReserveHolds.Where(x => x.OrgId == tc.OrgId).OrderByDescending(x => x.CreatedAt).ToListAsync();
+            var rows = await db.RollingReserveHolds.AsNoTracking().Where(x => x.OrgId == tc.OrgId).OrderByDescending(x => x.CreatedAt).ToListAsync();
             var bytes = exp.BuildGenericTableExcel("KyQuyRollingReserve",
                 ["Mã ký quỹ", "Mã kỳ QT", "Số tiền giữ (VND)", "% Reserve", "Số ngày giữ", "Ngày đáo hạn", "Trạng thái", "Ngày giải tỏa", "Người duyệt"],
                 rows.Select(x => new object?[] { x.HoldCode, x.SettlementBatchCode, x.HoldAmount, x.ReservePercent, x.HoldDays, x.ReleaseDueAt.ToString("yyyy-MM-dd"), x.Status, x.ReleasedAt?.ToString("yyyy-MM-dd HH:mm") ?? "-", x.ReleasedBy ?? "-" }));
@@ -327,7 +327,7 @@ public static class Wave23Endpoints
 
         g.MapGet("/escrow/reserves/export.pdf", async (AppDbContext db, ITenantContext tc, ExportService exp) =>
         {
-            var rows = await db.RollingReserveHolds.Where(x => x.OrgId == tc.OrgId).OrderByDescending(x => x.CreatedAt).ToListAsync();
+            var rows = await db.RollingReserveHolds.AsNoTracking().Where(x => x.OrgId == tc.OrgId).OrderByDescending(x => x.CreatedAt).ToListAsync();
             var bytes = exp.BuildTablePdf(
                 "SỔ THEO DÕI KÝ QUỸ DỰ PHÒNG (ROLLING RESERVE LEDGER)",
                 $"Tổng khoản: {rows.Count} | Đang giữ: {rows.Where(x => x.Status != "Released").Sum(x => x.HoldAmount):N0} đ",
@@ -346,7 +346,7 @@ public static class Wave23Endpoints
             var query = db.OutboundWebhookLogs.Where(w => w.OrgId == tc.OrgId);
             if (!string.IsNullOrWhiteSpace(status)) query = query.Where(w => w.Status == status);
             if (!string.IsNullOrWhiteSpace(eventType)) query = query.Where(w => w.EventType == eventType);
-            var list = await query.OrderByDescending(w => w.CreatedAt).ToListAsync();
+            var list = await query.OrderByDescending(w => w.CreatedAt).AsNoTracking().ToListAsync();
             if (!string.IsNullOrWhiteSpace(q))
             {
                 var ql = q.Trim();
@@ -435,7 +435,7 @@ public static class Wave23Endpoints
 
         g.MapGet("/webhooks/outbound/export.xlsx", async (AppDbContext db, ITenantContext tc, ExportService exp) =>
         {
-            var rows = await db.OutboundWebhookLogs.Where(w => w.OrgId == tc.OrgId).OrderByDescending(w => w.CreatedAt).ToListAsync();
+            var rows = await db.OutboundWebhookLogs.AsNoTracking().Where(w => w.OrgId == tc.OrgId).OrderByDescending(w => w.CreatedAt).ToListAsync();
             var bytes = exp.BuildGenericTableExcel("OutboundWebhooks",
                 ["Mã sự kiện", "Loại sự kiện", "Mã chứng từ", "URL đích", "Chữ ký HMAC-SHA256", "Số lần thử", "HTTP", "Độ trễ (ms)", "Trạng thái", "Lần thử cuối"],
                 rows.Select(w => new object?[] { w.EventCode, w.EventType, w.RefId, w.TargetUrl, w.Signature, w.AttemptCount, w.HttpStatusCode, w.LatencyMs, w.Status, w.LastAttemptAt?.ToString("yyyy-MM-dd HH:mm") ?? "-" }));
@@ -444,7 +444,7 @@ public static class Wave23Endpoints
 
         g.MapGet("/webhooks/outbound/export.pdf", async (AppDbContext db, ITenantContext tc, ExportService exp) =>
         {
-            var rows = await db.OutboundWebhookLogs.Where(w => w.OrgId == tc.OrgId).OrderByDescending(w => w.CreatedAt).ToListAsync();
+            var rows = await db.OutboundWebhookLogs.AsNoTracking().Where(w => w.OrgId == tc.OrgId).OrderByDescending(w => w.CreatedAt).ToListAsync();
             var bytes = exp.BuildTablePdf(
                 "NHẬT KÝ GỬI OUTBOUND WEBHOOK & RETRY LOG",
                 $"Tổng sự kiện: {rows.Count} | Thành công: {rows.Count(w => w.Status == "Delivered")}",
@@ -460,7 +460,7 @@ public static class Wave23Endpoints
         g.MapGet("/fee-audit", async (AppDbContext db, ITenantContext tc, string? status, string? q, int page = 1, int pageSize = 15) =>
         {
             pageSize = NormalizePageSize(pageSize);
-            var all = await db.BankFeeAuditItems.Where(a => a.OrgId == tc.OrgId).OrderByDescending(a => a.AuditedAt).ToListAsync();
+            var all = await db.BankFeeAuditItems.AsNoTracking().Where(a => a.OrgId == tc.OrgId).OrderByDescending(a => a.AuditedAt).ToListAsync();
             var filtered = all.AsEnumerable();
             if (!string.IsNullOrWhiteSpace(status)) filtered = filtered.Where(a => a.AuditStatus.Equals(status, StringComparison.OrdinalIgnoreCase));
             if (!string.IsNullOrWhiteSpace(q))
@@ -537,7 +537,7 @@ public static class Wave23Endpoints
 
         g.MapGet("/fee-audit/export.xlsx", async (AppDbContext db, ITenantContext tc, ExportService exp) =>
         {
-            var rows = await db.BankFeeAuditItems.Where(a => a.OrgId == tc.OrgId).OrderByDescending(a => a.AuditedAt).ToListAsync();
+            var rows = await db.BankFeeAuditItems.AsNoTracking().Where(a => a.OrgId == tc.OrgId).OrderByDescending(a => a.AuditedAt).ToListAsync();
             var bytes = exp.BuildGenericTableExcel("KiemToanPhiNganHang",
                 ["Mã kiểm toán", "Mã GD", "NH", "Kênh", "Giá trị GD", "Phí chuẩn MDR", "Giá vốn COGS", "Phí thực thu", "Chênh lệch", "Trạng thái", "Ghi chú"],
                 rows.Select(a => new object?[] { a.AuditCode, a.PaymentTxnRef, a.BankCode, a.ChannelCode, a.TxAmount, a.ExpectedFeeVnd, a.ExpectedCogsVnd, a.ActualChargedFeeVnd, a.VarianceVnd, a.AuditStatus, a.Note }));
@@ -546,7 +546,7 @@ public static class Wave23Endpoints
 
         g.MapGet("/fee-audit/export.pdf", async (AppDbContext db, ITenantContext tc, ExportService exp) =>
         {
-            var rows = await db.BankFeeAuditItems.Where(a => a.OrgId == tc.OrgId).OrderByDescending(a => a.AuditedAt).ToListAsync();
+            var rows = await db.BankFeeAuditItems.AsNoTracking().Where(a => a.OrgId == tc.OrgId).OrderByDescending(a => a.AuditedAt).ToListAsync();
             var bytes = exp.BuildTablePdf(
                 "BÁO CÁO KIỂM TOÁN TỰ ĐỘNG PHÍ NGÂN HÀNG & MDR",
                 $"Tổng GD kiểm toán: {rows.Count} | Tổng chênh lệch phát hiện: {rows.Sum(x => x.VarianceVnd):N0} đ",
@@ -564,7 +564,7 @@ public static class Wave23Endpoints
             var cb = await db.ChargebackCases.FirstOrDefaultAsync(x => x.Id == id && x.OrgId == tc.OrgId);
             if (cb is null) return Results.NotFound();
             var items = await db.ChargebackEvidences.Where(e => e.ChargebackCaseId == id && e.OrgId == tc.OrgId)
-                .OrderByDescending(e => e.UploadedAt).ToListAsync();
+                .OrderByDescending(e => e.UploadedAt).AsNoTracking().ToListAsync();
             return Results.Ok(new { caseCode = cb.CaseCode, items });
         });
 
@@ -597,7 +597,7 @@ public static class Wave23Endpoints
             if (cb is null) return Results.NotFound();
             var pay = await db.Payments.FirstOrDefaultAsync(p => p.Id == cb.PaymentIntentId);
             var evs = await db.ChargebackEvidences.Where(e => e.ChargebackCaseId == id && e.OrgId == tc.OrgId)
-                .OrderBy(e => e.UploadedAt).ToListAsync();
+                .OrderBy(e => e.UploadedAt).AsNoTracking().ToListAsync();
 
             var bytes = exp.BuildTablePdf(
                 $"BỘ HỒ SƠ CHỨNG TỪ KHÁNG CÁO TRANH CHẤP — {cb.CaseCode}",

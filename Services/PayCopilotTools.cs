@@ -227,7 +227,7 @@ public sealed class ListUnmatchedBankRecordsTool(IServiceScopeFactory scopeFacto
         var unmatchedDetails = await detailQuery
             .OrderByDescending(d => d.TxnTime)
             .Take(20)
-            .ToListAsync(ct);
+            .AsNoTracking().ToListAsync(ct);
 
         var rows = new List<IReadOnlyList<string>>();
         foreach (var d in unmatchedDetails)

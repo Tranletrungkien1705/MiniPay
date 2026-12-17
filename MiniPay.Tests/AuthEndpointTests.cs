@@ -58,7 +58,7 @@ public class AuthEndpointTests
             Assert.Equal(HttpStatusCode.OK, sess.StatusCode);
             var json = await sess.Content.ReadFromJsonAsync<JsonElement>();
             Assert.False(json.GetProperty("authenticated").GetBoolean());
-            Assert.Equal("/api/auth/sso/login", json.GetProperty("ssoLoginUrl").GetString());
+            Assert.Equal("/sso-signin", json.GetProperty("ssoLoginUrl").GetString());
 
             var logout = await client.PostAsync("/api/auth/logout", null);
             Assert.Equal(HttpStatusCode.OK, logout.StatusCode);
@@ -80,11 +80,16 @@ public class AuthEndpointTests
             using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
 
             var resp = await client.GetAsync("/api/auth/sso/login?returnTo=/payments");
-            Assert.Equal(HttpStatusCode.Redirect, resp.StatusCode);
-            var loc = resp.Headers.Location?.ToString() ?? "";
-            Assert.Contains("/oauth/authorize", loc);
-            Assert.Contains("client_id=vinacore-fleet-sso", loc);
-            Assert.Contains("code_challenge_method=S256", loc);
+            Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+            Assert.Equal("text/html", resp.Content.Headers.ContentType?.MediaType);
+            var html = await resp.Content.ReadAsStringAsync();
+            Assert.Contains("VinaCore Cloud SSO", html);
+            Assert.Contains("/api/auth/sso/direct-login", html);
+            Assert.Contains("\"/payments\"", html);
+
+            var signInResp = await client.GetAsync("/sso-signin?returnTo=/payments");
+            Assert.Equal(HttpStatusCode.OK, signInResp.StatusCode);
+            Assert.Equal("text/html", signInResp.Content.Headers.ContentType?.MediaType);
         }
         finally
         {

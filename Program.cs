@@ -44,8 +44,12 @@ builder.Services.AddScoped<ReconcileService>();
 builder.Services.AddSingleton<ExportService>();
 
 // SSO chung: tin token MiniSSO (OIDC RS256).
-var ssoAuthority = Environment.GetEnvironmentVariable("SSO_AUTHORITY")
-    ?? throw new InvalidOperationException("Missing required environment variable SSO_AUTHORITY (MiniSSO base URL).");
+var ssoAuthority = Environment.GetEnvironmentVariable("SSO_AUTHORITY");
+if (string.IsNullOrWhiteSpace(ssoAuthority))
+{
+    if (builder.Environment.IsDevelopment()) ssoAuthority = "http://localhost:5099";
+    else throw new InvalidOperationException("Missing required environment variable SSO_AUTHORITY (MiniSSO base URL).");
+}
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(o =>
 {
     o.Authority = ssoAuthority;
@@ -400,7 +404,7 @@ app.MapGet("/api/reconcile/batches", async (AppDbContext db, ITenantContext tc, 
             b.TotalAmount, b.MatchedAmount, status = b.Status.ToString(),
             b.Note, b.SourceType, b.FileName, b.CreatedAt, b.CompletedAt
         })
-        .ToListAsync();
+        .AsNoTracking().ToListAsync();
 
     return Results.Ok(list);
 }).RequireAuthorization();
@@ -446,7 +450,7 @@ app.MapGet("/api/reconcile/summary", async (AppDbContext db, ITenantContext tc) 
 {
     var batches = await db.ReconcileBatches
         .Where(b => b.OrgId == tc.OrgId)
-        .ToListAsync();
+        .AsNoTracking().ToListAsync();
 
     var totalBatches = batches.Count;
     var totalRecords = batches.Sum(b => b.TotalRecords);
@@ -492,7 +496,7 @@ app.MapGet("/api/spa/payments", async (AppDbContext db, ITenantContext tc, strin
         status = p.Status.ToString(), p.ResponseCode, p.BankCode, p.VnpTransactionNo,
         p.CreatedAt, p.PaidAt, p.RefundedAt, p.RefundReason,
         p.PlatformFeeAmount, p.VatOnFeeAmount, p.NetAmount, p.VietQrPayload, p.IsReconciled
-    }).ToListAsync();
+    }).AsNoTracking().ToListAsync();
 
     return Results.Ok(list);
 }).RequireAuthorization();
@@ -579,7 +583,7 @@ app.MapPost("/api/spa/reconcile/batches/{id:long}/resolve/{detailId:long}", asyn
 
 app.MapGet("/api/spa/settlement", async (AppDbContext db, ITenantContext tc) =>
 {
-    var payments = await db.Payments.Where(p => p.OrgId == tc.OrgId).OrderByDescending(p => p.CreatedAt).ToListAsync();
+    var payments = await db.Payments.AsNoTracking().Where(p => p.OrgId == tc.OrgId).OrderByDescending(p => p.CreatedAt).ToListAsync();
     var paidSet = new[] { PayStatus.Paid, PayStatus.SettledToBank, PayStatus.PartiallyRefunded, PayStatus.Refunded, PayStatus.Disputed };
     var grossPaid = payments.Where(p => paidSet.Contains(p.Status)).Sum(p => p.Amount);
     var refundedAmount = payments.Where(p => p.Status is PayStatus.Refunded or PayStatus.PartiallyRefunded).Sum(p => p.RefundedAmount > 0 ? p.RefundedAmount : p.Amount);
@@ -668,6 +672,7 @@ app.MapPost("/api/v1/export/table.pdf", (CustomTableExportRequest req, ExportSer
 app.MapEnterpriseFlowEndpoints();
 app.MapMasterAndBiEndpoints();
 app.MapWave23Endpoints();
+app.MapWebhookDlqEndpoints();
 app.UseVinaCorePlatform();
 
 // React BrowserRouter SPA Fallback

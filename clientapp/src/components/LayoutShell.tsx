@@ -39,6 +39,7 @@ export const NAV_ITEMS: NavItem[] = [
 
   { to: '/payments', label: 'Giao dịch & Mã VietQR', group: 'gateway', groupTitle: 'Giao dịch & rủi ro', icon: '💳' },
   { to: '/webhooks', label: 'Thông báo giao dịch & tra cứu trạng thái', group: 'gateway', groupTitle: 'Giao dịch & rủi ro', icon: '🔔' },
+  { to: '/webhook-dlq', label: 'Sổ Webhook & DLQ', group: 'gateway', groupTitle: 'Giao dịch & rủi ro', icon: '🔁' },
   { to: '/refunds', label: 'Hoàn tiền', group: 'gateway', groupTitle: 'Giao dịch & rủi ro', icon: '↩️' },
   { to: '/chargebacks', label: 'Khiếu nại & tranh chấp', group: 'gateway', groupTitle: 'Giao dịch & rủi ro', icon: '🛡️' },
   { to: '/masters/reason-codes', label: 'Mã Lý do Hoàn / Tranh chấp', group: 'gateway', groupTitle: 'Giao dịch & rủi ro', icon: '📋' },

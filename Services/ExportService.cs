@@ -74,9 +74,10 @@ public sealed class ExportService
             {
                 GlobalFontSettings.FontResolver = new MiniPayFontResolver();
             }
-            catch (InvalidOperationException)
+            catch (InvalidOperationException ex)
             {
                 // FontResolver đã được đăng ký trước đó trên AppDomain
+                Console.Error.WriteLine($"[MiniPay] FontResolver already initialized ({ex.GetType().Name})");
             }
         }
     }
@@ -92,7 +93,7 @@ public sealed class ExportService
         if (!string.IsNullOrWhiteSpace(provider))
             payQuery = payQuery.Where(p => p.Provider == provider);
 
-        var payments = await payQuery.OrderByDescending(p => p.CreatedAt).ToListAsync();
+        var payments = await payQuery.OrderByDescending(p => p.CreatedAt).AsNoTracking().ToListAsync();
         var batches = await db.ReconcileBatches
             .Include(b => b.Details)
             .Where(b => b.OrgId == orgId)
@@ -235,7 +236,7 @@ public sealed class ExportService
         if (!string.IsNullOrWhiteSpace(provider))
             payQuery = payQuery.Where(p => p.Provider == provider);
 
-        var payments = await payQuery.OrderByDescending(p => p.CreatedAt).ToListAsync();
+        var payments = await payQuery.OrderByDescending(p => p.CreatedAt).AsNoTracking().ToListAsync();
         var batches = await db.ReconcileBatches.Where(b => b.OrgId == orgId).OrderByDescending(b => b.CreatedAt).ToListAsync();
 
         var netSettled = payments.Where(p => p.Status is PayStatus.Paid or PayStatus.SettledToBank).Sum(p => p.Amount);
