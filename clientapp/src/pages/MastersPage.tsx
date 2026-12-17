@@ -460,6 +460,7 @@ export const MastersPage: React.FC<{ masterKey: MasterKey; onFlash: (t: string, 
                           value={formState[f.name] ?? ''}
                           onChange={(e) => setFormState((s) => ({ ...s, [f.name]: e.target.value }))}
                         >
+                          {(!f.options || f.options.length === 0) && <option value="">-- Chưa có tùy chọn --</option>}
                           {(f.options || []).map((o) => <option key={o} value={o}>{o}</option>)}
                         </select>
                       ) : f.type === 'checkbox' ? (

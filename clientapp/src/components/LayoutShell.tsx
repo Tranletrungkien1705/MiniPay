@@ -115,7 +115,11 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
 
   useEffect(() => {
     if (session?.authenticated) {
-      try { sessionStorage.removeItem('vc_sso_retried'); } catch {}
+      try {
+        sessionStorage.removeItem('vc_sso_retried');
+      } catch (storageErr) {
+        console.warn('[MiniPay] sessionStorage unavailable:', storageErr);
+      }
       return;
     }
     if (!sessionChecked) return;
@@ -131,12 +135,18 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
     try {
       if (sessionStorage.getItem('vc_sso_retried') !== '1') {
         const t = setTimeout(() => {
-          try { sessionStorage.setItem('vc_sso_retried', '1'); } catch {}
+          try {
+            sessionStorage.setItem('vc_sso_retried', '1');
+          } catch (storageErr) {
+            console.warn('[MiniPay] sessionStorage write failed:', storageErr);
+          }
           go();
         }, 1200);
         return () => clearTimeout(t);
       }
-    } catch {}
+    } catch (storageErr) {
+      console.warn('[MiniPay] sessionStorage read failed:', storageErr);
+    }
   }, [sessionChecked, session, ssoError]);
 
   useEffect(() => {
@@ -194,8 +204,9 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
     try {
       const res = await apiFetch<{ ok?: boolean; ssoLogoutUrl?: string }>('/api/auth/logout', { method: 'POST' });
       ssoLogoutUrl = res?.ssoLogoutUrl;
-    } catch {
-      // ignore
+    } catch (logoutErr) {
+      console.warn('[MiniPay] Logout API failed, clearing local token:', logoutErr);
+      onFlash((logoutErr as Error)?.message || 'Không thể kết thúc phiên SSO từ xa, đã xóa phiên cục bộ.', false);
     }
     setAccessToken('');
     if (ssoLogoutUrl) {

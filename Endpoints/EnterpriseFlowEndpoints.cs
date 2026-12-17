@@ -129,7 +129,7 @@ public static class EnterpriseFlowEndpoints
 
             var refunds = await db.RefundRequests.Where(r => r.PaymentIntentId == id && r.OrgId == tc.OrgId)
                 .OrderByDescending(r => r.CreatedAt).AsNoTracking().ToListAsync();
-            var chargebacks = await db.ChargebackCases.Where(c => c.PaymentIntentId == id && c.OrgId == tc.OrgId)
+            var chargebacks = await db.ChargebackCases.AsNoTracking().Where(c => c.PaymentIntentId == id && c.OrgId == tc.OrgId)
                 .OrderByDescending(c => c.OpenedAt).ToListAsync();
 
             var refundCodes = refunds.Select(r => r.RefundCode).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -144,14 +144,14 @@ public static class EnterpriseFlowEndpoints
                     (l.RefId == p.TxnRef || refundCodes.Contains(l.RefId) || cbCodes.Contains(l.RefId)))
                 .OrderByDescending(l => l.CreatedAt).Take(50).AsNoTracking().ToListAsync();
 
-            var reconcileDetails = await db.ReconcileDetails
+            var reconcileDetails = await db.ReconcileDetails.AsNoTracking()
                 .Where(d => d.OrgId == tc.OrgId && (d.PaymentIntentId == id || d.TxnRef == p.TxnRef))
                 .OrderByDescending(d => d.TxnTime).ToListAsync();
 
             var recBatchIds = reconcileDetails.Select(d => d.BatchId).ToHashSet();
             if (p.ReconciledBatchId.HasValue) recBatchIds.Add(p.ReconciledBatchId.Value);
             var recBatches = recBatchIds.Count > 0
-                ? await db.ReconcileBatches.Where(b => b.OrgId == tc.OrgId && recBatchIds.Contains(b.Id))
+                ? await db.ReconcileBatches.AsNoTracking().Where(b => b.OrgId == tc.OrgId && recBatchIds.Contains(b.Id))
                     .Select(b => new { b.Id, b.BatchCode, b.BankCode, b.AccountNo, b.StatementDate, status = b.Status.ToString(), b.MatchedCount, b.TotalRecords })
                     .ToListAsync()
                 : [];
@@ -173,7 +173,7 @@ public static class EnterpriseFlowEndpoints
                 .Where(a => a.OrgId == tc.OrgId && a.PaymentTxnRef == p.TxnRef)
                 .OrderByDescending(a => a.AuditedAt).AsNoTracking().ToListAsync();
 
-            var webhooks = await db.OutboundWebhookLogs
+            var webhooks = await db.OutboundWebhookLogs.AsNoTracking()
                 .Where(w => w.OrgId == tc.OrgId && (w.RefId == p.TxnRef || w.RefId == p.OrderId))
                 .OrderByDescending(w => w.CreatedAt).Take(30).ToListAsync();
 
@@ -183,7 +183,7 @@ public static class EnterpriseFlowEndpoints
                     (a.EntityId == p.TxnRef || a.EntityId == idStr || refundCodes.Contains(a.EntityId) || cbCodes.Contains(a.EntityId)))
                 .OrderByDescending(a => a.CreatedAt).Take(40).AsNoTracking().ToListAsync();
 
-            var reasonCodes = await db.ReasonCodes
+            var reasonCodes = await db.ReasonCodes.AsNoTracking()
                 .Where(rc => rc.IsActive && (rc.Category == "Refund" || rc.Category == "Chargeback"))
                 .OrderBy(rc => rc.Category).ThenBy(rc => rc.Code)
                 .Select(rc => new { rc.Code, rc.Category, rc.TitleVi, rc.SlaResponseDays })
@@ -711,7 +711,7 @@ public static class EnterpriseFlowEndpoints
             var s = await db.SettlementBatches.FirstOrDefaultAsync(x => x.Id == id && x.OrgId == tc.OrgId);
             if (s is null) return Results.NotFound(new { error = $"Không tìm thấy kỳ quyết toán #{id}." });
 
-            var payments = await db.Payments
+            var payments = await db.Payments.AsNoTracking()
                 .Where(p => p.OrgId == tc.OrgId && p.SettlementBatchId == id)
                 .OrderByDescending(p => p.CreatedAt)
                 .Select(p => new
@@ -735,7 +735,7 @@ public static class EnterpriseFlowEndpoints
                     po.CreatedAt, po.ApprovedAt, po.ExecutedAt, po.FailureReason
                 }).AsNoTracking().ToListAsync();
 
-            var splits = await db.SplitDisbursements
+            var splits = await db.SplitDisbursements.AsNoTracking()
                 .Where(sp => sp.OrgId == tc.OrgId && (sp.SourceRefCode == s.SettlementCode || paymentRefs.Contains(sp.SourceRefCode)))
                 .OrderByDescending(sp => sp.CreatedAt).ToListAsync();
 
@@ -757,7 +757,7 @@ public static class EnterpriseFlowEndpoints
                     (l.RefId == s.SettlementCode || reserveCodes.Contains(l.RefId) || splitCodes.Contains(l.RefId)))
                 .OrderByDescending(l => l.CreatedAt).Take(60).AsNoTracking().ToListAsync();
 
-            var auditLogs = await db.AuditLogs
+            var auditLogs = await db.AuditLogs.AsNoTracking()
                 .Where(a => (a.OrgId == tc.OrgId || a.OrgId == null) && a.EntityId == s.SettlementCode)
                 .OrderByDescending(a => a.CreatedAt).Take(30).ToListAsync();
 
@@ -1000,10 +1000,10 @@ public static class EnterpriseFlowEndpoints
             pageSize = NormalizePageSize(pageSize);
             page = Math.Max(1, page);
             var accounts = await db.LedgerAccounts.AsNoTracking().Where(a => a.OrgId == tc.OrgId || a.OrgId == null).OrderBy(a => a.BucketType).ToListAsync();
-            var eq = db.LedgerEntries.Where(e => e.OrgId == tc.OrgId || e.OrgId == null);
+            var eq = db.LedgerEntries.AsNoTracking().Where(e => e.OrgId == tc.OrgId || e.OrgId == null);
             var totalCount = await eq.CountAsync();
             var totalPages = Math.Max(1, (int)Math.Ceiling(totalCount / (double)pageSize));
-            var entries = await eq.OrderByDescending(e => e.CreatedAt).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
+            var entries = await eq.OrderByDescending(e => e.CreatedAt).Skip((page - 1) * pageSize).Take(pageSize).AsNoTracking().ToListAsync();
             return Results.Ok(new
             {
                 accounts = accounts.Select(a => new { a.Id, a.AccountNo, bucket = a.BucketType.ToString(), a.Currency, a.Balance, a.UpdatedAt }),

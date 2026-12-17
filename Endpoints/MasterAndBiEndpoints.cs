@@ -193,7 +193,7 @@ public static class MasterAndBiEndpoints
         });
         g.MapGet("/masters/bank-accounts/export.pdf", async (AppDbContext db, ExportService exp) =>
         {
-            var list = await db.BankAccounts.OrderBy(b => b.Id).ToListAsync();
+            var list = await db.BankAccounts.AsNoTracking().OrderBy(b => b.Id).ToListAsync();
             var bytes = exp.BuildTablePdf("DANH MỤC TÀI KHOẢN NGÂN HÀNG & THỤ HƯỞNG", $"Tổng số tài khoản: {list.Count}",
                 [("TỔNG TK", list.Count.ToString(), "#0F766E"), ("ESCROW", list.Count(x => x.Purpose == "Escrow").ToString(), "#0284C7"), ("PAYOUT", list.Count(x => x.Purpose == "Payout").ToString(), "#059669"), ("VERIFIED", list.Count(x => x.VerificationStatus == "PennyDropVerified").ToString(), "#0F766E")],
                 ["Mã TK", "Loại", "NH", "BIN", "Số TK", "Chủ tài khoản", "Mục đích", "Xác thực"],
@@ -251,7 +251,7 @@ public static class MasterAndBiEndpoints
         });
         g.MapGet("/masters/channels/export.pdf", async (AppDbContext db, ExportService exp) =>
         {
-            var list = await db.PaymentChannelConfigs.OrderBy(c => c.RoutingPriority).ToListAsync();
+            var list = await db.PaymentChannelConfigs.AsNoTracking().OrderBy(c => c.RoutingPriority).ToListAsync();
             var bytes = exp.BuildTablePdf("DANH MỤC CẤU HÌNH KÊNH & CỔNG THANH TOÁN", $"Tổng cấu hình: {list.Count}",
                 [("TỔNG KÊNH", list.Count.ToString(), "#0F766E"), ("PRODUCTION", list.Count(x => x.Environment == "Production").ToString(), "#059669"), ("SANDBOX", list.Count(x => x.Environment == "Sandbox").ToString(), "#B45309"), ("ĐANG BẬT", list.Count(x => x.IsActive).ToString(), "#0284C7")],
                 ["Mã", "Kênh", "Tên hiển thị", "Phương thức", "Môi trường", "Partner/TMN", "Timeout", "Trần GD (VND)"],
@@ -307,7 +307,7 @@ public static class MasterAndBiEndpoints
         });
         g.MapGet("/masters/fee-schedules/export.pdf", async (AppDbContext db, ExportService exp) =>
         {
-            var list = await db.FeeSchedules.OrderBy(f => f.Id).ToListAsync();
+            var list = await db.FeeSchedules.AsNoTracking().OrderBy(f => f.Id).ToListAsync();
             var bytes = exp.BuildTablePdf("BẢNG BIỂU PHÍ MDR & CHIẾT KHẤU KÊNH THANH TOÁN", $"Tổng biểu phí: {list.Count}",
                 [("TỔNG GÓI PHÍ", list.Count.ToString(), "#0F766E"), ("MDR TB", $"{(list.Count > 0 ? list.Average(f => f.MdrPercent) : 0):0.##}%", "#0284C7"), ("GIÁ VỐN TB", $"{(list.Count > 0 ? list.Average(f => f.CostRatePercent) : 0):0.##}%", "#059669"), ("VAT CHUẨN", "10%", "#475569")],
                 ["Mã phí", "Tên gói biểu phí", "Kênh", "Loại", "MDR %", "Cố định", "Giá vốn %", "VAT %", "Hoàn phí"],
@@ -359,7 +359,7 @@ public static class MasterAndBiEndpoints
         });
         g.MapGet("/masters/settlement-schedules/export.pdf", async (AppDbContext db, ExportService exp) =>
         {
-            var list = await db.SettlementSchedules.OrderBy(s => s.SettlementLagDays).ToListAsync();
+            var list = await db.SettlementSchedules.AsNoTracking().OrderBy(s => s.SettlementLagDays).ToListAsync();
             var bytes = exp.BuildTablePdf("DANH MỤC LỊCH CẮT PHIÊN & CHU KỲ QUYẾT TOÁN", $"Tổng lịch: {list.Count}",
                 [("TỔNG CHU KỲ", list.Count.ToString(), "#0F766E"), ("TỰ ĐỘNG", list.Count(s => s.AutoGenerateSettlement).ToString(), "#059669"), ("ĐANG BẬT", list.Count(s => s.IsActive).ToString(), "#0284C7")],
                 ["Mã lịch", "Tên chu kỳ", "Tần suất", "Lag T+N", "Cut-off", "Giờ chi hộ", "Ngưỡng tối thiểu"],
@@ -412,7 +412,7 @@ public static class MasterAndBiEndpoints
         });
         g.MapGet("/masters/bank-parsers/export.pdf", async (AppDbContext db, ExportService exp) =>
         {
-            var list = await db.BankCatalogAndParsers.OrderBy(b => b.BankCode).ToListAsync();
+            var list = await db.BankCatalogAndParsers.AsNoTracking().OrderBy(b => b.BankCode).ToListAsync();
             var bytes = exp.BuildTablePdf("DANH MỤC NGÂN HÀNG NAPAS & QUY TẮC PARSER SAO KÊ", $"Tổng ngân hàng: {list.Count}",
                 [("TỔNG NH", list.Count.ToString(), "#0F766E"), ("HỖ TRỢ VIETQR 24/7", list.Count(b => b.SupportVietQr247).ToString(), "#059669"), ("TRẦN 24/7 CHUẨN", "499,999,999 đ", "#0284C7")],
                 ["Mã NH", "BIN", "Tên ngắn", "Định dạng", "Dòng tiêu đề", "Cột Mã GD", "Cột Nội dung", "Trần 24/7"],
@@ -462,7 +462,7 @@ public static class MasterAndBiEndpoints
         });
         g.MapGet("/masters/reason-codes/export.pdf", async (AppDbContext db, ExportService exp) =>
         {
-            var list = await db.ReasonCodes.OrderBy(r => r.Category).ToListAsync();
+            var list = await db.ReasonCodes.AsNoTracking().OrderBy(r => r.Category).ToListAsync();
             var bytes = exp.BuildTablePdf("DANH MỤC MÃ LÝ DO HOÀN TIỀN & TRANH CHẤP", $"Tổng mã lý do: {list.Count}",
                 [("TỔNG MÃ", list.Count.ToString(), "#0F766E"), ("HOÀN TIỀN", list.Count(r => r.Category == "Refund").ToString(), "#0284C7"), ("CHARGEBACK", list.Count(r => r.Category == "Chargeback").ToString(), "#DC2626")],
                 ["Mã", "Nhóm", "Mạng", "Tên lý do", "SLA", "Chứng từ", "Phí phạt"],
@@ -511,7 +511,7 @@ public static class MasterAndBiEndpoints
         });
         g.MapGet("/masters/risk-rules/export.pdf", async (AppDbContext db, ExportService exp) =>
         {
-            var list = await db.RiskRules.OrderBy(r => r.Id).ToListAsync();
+            var list = await db.RiskRules.AsNoTracking().OrderBy(r => r.Id).ToListAsync();
             var bytes = exp.BuildTablePdf("QUY TẮC KIỂM SOÁT RỦI RO & CHỐNG GIAN LẬN", $"Tổng quy tắc: {list.Count}",
                 [("TỔNG LUẬT", list.Count.ToString(), "#0F766E"), ("CRITICAL / HIGH", list.Count(r => r.Severity is "High" or "Critical").ToString(), "#DC2626"), ("TỔNG LẦN CHẶN/CẢNH BÁO", list.Sum(r => r.HitCount).ToString(), "#B45309")],
                 ["Mã luật", "Tên quy tắc", "Loại", "Luồng", "Ngưỡng", "Hành động", "Mức độ", "Hits"],
@@ -532,7 +532,7 @@ public static class MasterAndBiEndpoints
             var paidPayments = payments.Count(p => p.Status == PayStatus.Paid);
             var settledPayments = payments.Count(p => p.Status == PayStatus.SettledToBank);
 
-            var ledger = await db.LedgerAccounts.Where(a => a.OrgId == orgId || a.OrgId == null).ToListAsync();
+            var ledger = await db.LedgerAccounts.AsNoTracking().Where(a => a.OrgId == orgId || a.OrgId == null).ToListAsync();
             var escrowBalance = ledger.Where(a => a.BucketType == LedgerBucket.EscrowAsset).Sum(a => a.Balance);
             var availableBalance = ledger.Where(a => a.BucketType == LedgerBucket.Available).Sum(a => a.Balance);
             var reserveBalance = ledger.Where(a => a.BucketType == LedgerBucket.RollingReserve).Sum(a => a.Balance);
@@ -602,10 +602,10 @@ public static class MasterAndBiEndpoints
     private static async Task<BiSnapshot> BuildBiSnapshotAsync(AppDbContext db, Guid orgId)
     {
         var payments = await db.Payments.AsNoTracking().Where(p => p.OrgId == orgId).ToListAsync();
-        var refunds = await db.RefundRequests.Where(r => r.OrgId == orgId).ToListAsync();
-        var chargebacks = await db.ChargebackCases.Where(c => c.OrgId == orgId).ToListAsync();
-        var batches = await db.ReconcileBatches.Include(b => b.Details).Where(b => b.OrgId == orgId).ToListAsync();
-        var ledger = await db.LedgerAccounts.Where(a => a.OrgId == orgId || a.OrgId == null).ToListAsync();
+        var refunds = await db.RefundRequests.AsNoTracking().Where(r => r.OrgId == orgId).ToListAsync();
+        var chargebacks = await db.ChargebackCases.AsNoTracking().Where(c => c.OrgId == orgId).ToListAsync();
+        var batches = await db.ReconcileBatches.AsNoTracking().Include(b => b.Details).Where(b => b.OrgId == orgId).ToListAsync();
+        var ledger = await db.LedgerAccounts.AsNoTracking().Where(a => a.OrgId == orgId || a.OrgId == null).ToListAsync();
 
         var paidStatuses = new[] { PayStatus.Paid, PayStatus.SettledToBank, PayStatus.PartiallyRefunded, PayStatus.Refunded, PayStatus.Disputed };
         var paidPayments = payments.Where(p => paidStatuses.Contains(p.Status)).ToList();

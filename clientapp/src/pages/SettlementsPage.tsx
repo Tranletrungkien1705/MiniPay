@@ -326,6 +326,7 @@ export const SettlementsPage: React.FC<{ onFlash: (t: string, ok?: boolean) => v
               <div className="field">
                 <label>Quy tắc chia tiền (Platform / Merchant / Đối tác)</label>
                 <select className="select" value={splitForm.ruleCode} onChange={(e) => setSplitForm({ ...splitForm, ruleCode: e.target.value })}>
+                  {splitRules.length === 0 && <option value="">-- Chưa có quy tắc chia tiền --</option>}
                   {splitRules.map((r) => (
                     <option key={r.ruleCode} value={r.ruleCode}>{r.ruleCode} — {r.ruleName}</option>
                   ))}

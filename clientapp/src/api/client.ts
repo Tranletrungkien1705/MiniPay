@@ -69,8 +69,8 @@ export async function apiFetch<T>(url: string, options: RequestInit = {}): Promi
     try {
       const data = await res.json();
       msg = data.error || data.message || msg;
-    } catch {
-      // ignore json parse error
+    } catch (parseErr) {
+      console.warn('[MiniPay] Error JSON parse fallback:', parseErr);
     }
     const err = new Error(msg) as ApiError;
     err.status = res.status;
@@ -97,8 +97,8 @@ export async function downloadBinary(url: string, fallbackName: string): Promise
     try {
       const d = await res.json();
       if (d?.error) msg = d.error;
-    } catch {
-      // ignore
+    } catch (parseErr) {
+      console.warn('[MiniPay] Download error JSON parse fallback:', parseErr);
     }
     throw new Error(msg);
   }
@@ -152,8 +152,8 @@ export async function exportCurrentTable(
     try {
       const d = await res.json();
       if (d?.error) msg = d.error;
-    } catch {
-      // ignore
+    } catch (parseErr) {
+      console.warn('[MiniPay] Export error JSON parse fallback:', parseErr);
     }
     throw new Error(msg);
   }

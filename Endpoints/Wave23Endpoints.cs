@@ -210,7 +210,7 @@ public static class Wave23Endpoints
             foreach (var h in all.Where(x => x.Status == "Held" && x.ReleaseDueAt <= DateTime.Now))
                 h.Status = "Matured";
 
-            var ledger = await db.LedgerAccounts.Where(a => a.OrgId == tc.OrgId || a.OrgId == null).ToListAsync();
+            var ledger = await db.LedgerAccounts.AsNoTracking().Where(a => a.OrgId == tc.OrgId || a.OrgId == null).ToListAsync();
             var escrowAsset = ledger.Where(a => a.BucketType == LedgerBucket.EscrowAsset).Sum(a => a.Balance);
             var availableBal = ledger.Where(a => a.BucketType == LedgerBucket.Available).Sum(a => a.Balance);
             var reserveBal = ledger.Where(a => a.BucketType == LedgerBucket.RollingReserve).Sum(a => a.Balance);
@@ -294,7 +294,7 @@ public static class Wave23Endpoints
 
         g.MapPost("/escrow/reconcile-statement", async (EscrowReconcileDto dto, AppDbContext db, ITenantContext tc, ClaimsPrincipal user) =>
         {
-            var accounts = await db.LedgerAccounts.Where(a => a.OrgId == tc.OrgId || a.OrgId == null).ToListAsync();
+            var accounts = await db.LedgerAccounts.AsNoTracking().Where(a => a.OrgId == tc.OrgId || a.OrgId == null).ToListAsync();
             var escrowBook = accounts.Where(a => a.BucketType == LedgerBucket.EscrowAsset).Sum(a => a.Balance);
             var merchantLiability = accounts.Where(a => a.BucketType is LedgerBucket.Available or LedgerBucket.PendingUnreconciled or LedgerBucket.RollingReserve or LedgerBucket.DisputeHold or LedgerBucket.RefundHold or LedgerBucket.PayoutInTransit).Sum(a => a.Balance);
             var variance = dto.ActualBankClosingBalance - escrowBook;
@@ -485,10 +485,10 @@ public static class Wave23Endpoints
 
         g.MapPost("/fee-audit/run", async (AppDbContext db, ITenantContext tc, ClaimsPrincipal user) =>
         {
-            var payments = await db.Payments
+            var payments = await db.Payments.AsNoTracking()
                 .Where(p => p.OrgId == tc.OrgId && (p.Status == PayStatus.Paid || p.Status == PayStatus.SettledToBank))
                 .OrderByDescending(p => p.CreatedAt).Take(12).ToListAsync();
-            var existingRefs = (await db.BankFeeAuditItems.Where(a => a.OrgId == tc.OrgId).Select(a => a.PaymentTxnRef).ToListAsync())
+            var existingRefs = (await db.BankFeeAuditItems.AsNoTracking().Where(a => a.OrgId == tc.OrgId).Select(a => a.PaymentTxnRef).ToListAsync())
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
             int created = 0;

@@ -407,13 +407,13 @@ public sealed class RunFeeAuditCheckTool(IServiceScopeFactory scopeFactory) : IV
         var orgId = scope.ServiceProvider.GetRequiredService<ITenantContext>().OrgId;
         var channelFilter = PayCopilotHelper.ExtractStringArg(arguments, "channel")?.ToUpperInvariant();
 
-        var payments = await db.Payments
+        var payments = await db.Payments.AsNoTracking()
             .Where(p => p.OrgId == orgId && (p.Status == PayStatus.Paid || p.Status == PayStatus.SettledToBank))
             .OrderByDescending(p => p.CreatedAt)
             .Take(20)
             .ToListAsync(ct);
 
-        var existingRefs = (await db.BankFeeAuditItems
+        var existingRefs = (await db.BankFeeAuditItems.AsNoTracking()
             .Where(a => a.OrgId == orgId)
             .Select(a => a.PaymentTxnRef)
             .ToListAsync(ct))

@@ -205,6 +205,7 @@ export const RefundsPage: React.FC<{ onFlash: (t: string, ok?: boolean) => void;
                         if (found) setAmount(String(found.amount - (found.refundedAmount || 0)));
                       }}
                     >
+                      {paidOptions.length === 0 && <option value="">-- Chưa có giao dịch Paid khả dụng --</option>}
                       {paidOptions.map((p) => (
                         <option key={p.id} value={p.id}>
                           {p.txnRef} — {fmtMoney(p.amount)} ({p.orderInfo})
