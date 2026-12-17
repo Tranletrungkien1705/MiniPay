@@ -58,6 +58,13 @@ export interface VinaWorkflowStep {
   status?: 'ok' | 'warn' | 'danger';
   tabKey?: string;
   to?: string;
+  route?: string;
+  passLabel?: string;
+  passRoute?: string;
+  failLabel?: string;
+  failRoute?: string;
+  onPass?: { label?: string; route?: string };
+  onFail?: { label?: string; route?: string };
 }
 
 export interface VinaWorkflowMapProps {

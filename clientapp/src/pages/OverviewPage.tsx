@@ -85,6 +85,10 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ authenticated, sessi
         pendingCount: pendingPay > 0 ? pendingPay : undefined,
         status: pendingPay > 0 ? 'warn' : 'ok',
         to: '/payments?status=Pending',
+        passLabel: 'Sổ cái Escrow',
+        passRoute: '/settlements?tab=ledger',
+        failLabel: 'DLQ Webhook',
+        failRoute: '/webhook-dlq',
       },
       {
         id: 'b4', stepNo: 4, phase: 'finance',
@@ -96,6 +100,10 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ authenticated, sessi
         pendingCount: unmatched > 0 ? unmatched : undefined,
         status: unmatched > 0 ? 'warn' : 'ok',
         to: '/settlements?tab=ledger',
+        passLabel: 'Quyết toán T+N',
+        passRoute: '/settlements?tab=batches',
+        failLabel: 'Kiểm toán MDR',
+        failRoute: '/fee-audit',
       },
       {
         id: 'b5', stepNo: 5, phase: 'approve',
@@ -107,6 +115,10 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ authenticated, sessi
         pendingCount: riskCount,
         status: riskCount > 0 ? 'danger' : 'ok',
         to: '/refunds',
+        passLabel: 'Chi trả Payout',
+        passRoute: '/settlements?tab=batches',
+        failLabel: 'Kháng cáo Chargeback',
+        failRoute: '/chargebacks',
       },
       {
         id: 'b6', stepNo: 6, phase: 'finance',
@@ -118,6 +130,10 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ authenticated, sessi
         pendingCount: pendingStl > 0 ? pendingStl : undefined,
         status: pendingStl > 0 ? 'warn' : 'ok',
         to: '/settlements?tab=batches',
+        passLabel: 'Báo cáo Escrow TT40',
+        passRoute: '/bi-reports',
+        failLabel: 'Đối soát Sao kê NH',
+        failRoute: '/reconcile',
       },
       {
         id: 'b7', stepNo: 7, phase: 'done',
@@ -189,7 +205,10 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ authenticated, sessi
           subtitle="Đăng nhập ở góc trên bên phải để tải số liệu trực tiếp và thao tác từng bước trong luồng nghiệp vụ."
           steps={workflowSteps}
           activeStepId="b1"
-          onSelectStep={(step) => step?.to && navigate(step.to)}
+          onSelectStep={(step) => {
+          const target = step?.route || step?.to;
+          if (target) navigate(target);
+        }}
         />
         <div className="card">
           <h3 className="card-title">Yêu cầu xác thực phiên làm việc</h3>
@@ -212,7 +231,10 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ authenticated, sessi
         subtitle="Từ Merchant KYB → VietQR NAPAS → QueryDR → Sổ cái Kép MDR → Hoàn tiền/Chargeback → Split Payout T+N → Cân đối Escrow TT40."
         steps={workflowSteps}
         activeStepId={(wf?.pendingRefundsCount || 0) + (wf?.openChargebacksCount || 0) > 0 ? 'b5' : 'b4'}
-        onSelectStep={(step) => step?.to && navigate(step.to)}
+        onSelectStep={(step) => {
+          const target = step?.route || step?.to;
+          if (target) navigate(target);
+        }}
       />
 
       <div className="grid-4">
