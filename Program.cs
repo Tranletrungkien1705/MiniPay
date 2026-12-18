@@ -41,6 +41,7 @@ builder.Services.AddHttpClient("MiniSso", c => { c.Timeout = TimeSpan.FromSecond
 builder.Services.AddSingleton<VnPayService>();
 builder.Services.AddSingleton<MomoService>();
 builder.Services.AddScoped<ReconcileService>();
+builder.Services.AddScoped<DunningService>();
 builder.Services.AddSingleton<ExportService>();
 
 // SSO chung: tin token MiniSSO (OIDC RS256).
@@ -673,6 +674,7 @@ app.MapEnterpriseFlowEndpoints();
 app.MapMasterAndBiEndpoints();
 app.MapWave23Endpoints();
 app.MapWebhookDlqEndpoints();
+app.MapDunningEndpoints();
 app.UseVinaCorePlatform();
 
 // React BrowserRouter SPA Fallback

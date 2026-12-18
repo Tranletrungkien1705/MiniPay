@@ -17,6 +17,7 @@ import { MastersPage } from './pages/MastersPage';
 import { WebhooksPage } from './pages/WebhooksPage';
 import { WebhookDlqPage } from './pages/WebhookDlqPage.jsx';
 import { FeeAuditPage } from './pages/FeeAuditPage';
+import { DunningCenterPage } from './pages/DunningCenterPage';
 
 function AppRoutes() {
   const navigate = useNavigate();
@@ -124,6 +125,7 @@ function AppRoutes() {
         <Route path="/webhooks" element={<WebhooksPage onFlash={onFlash} refreshTick={refreshTick} />} />
         <Route path="/webhook-dlq" element={<WebhookDlqPage onFlash={onFlash} refreshTick={refreshTick} />} />
         <Route path="/fee-audit" element={<FeeAuditPage onFlash={onFlash} refreshTick={refreshTick} />} />
+        <Route path="/dunning" element={<DunningCenterPage onFlash={onFlash} refreshTick={refreshTick} onChanged={bump} />} />
 
         <Route path="/masters/merchants" element={<MastersPage masterKey="merchants" onFlash={onFlash} />} />
         <Route path="/masters/bank-accounts" element={<MastersPage masterKey="bank-accounts" onFlash={onFlash} />} />

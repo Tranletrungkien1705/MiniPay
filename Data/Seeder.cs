@@ -240,7 +240,9 @@ public static class Seeder
             new() { OrgId = orgId, TxnRef = "TXN-DS-202605", OrderId = "ORD-MOMO-261205", Amount = 890_000, OrderInfo = "Ví MoMo đơn livestream #MM261205 — Giá đỡ màn hình (HĐ 1C26TAA-0105)", Status = PayStatus.Pending, Provider = "momo", BankCode = "MOMO", CreatedAt = now.AddDays(-2), ExpiresAt = now.AddHours(10) },
             new() { OrgId = orgId, TxnRef = "TXN-DS-202606", OrderId = "ORD-GHN-COD-12", Amount = 19_600_000, OrderInfo = "Chờ đối soát COD Giao Hàng Nhanh đợt 12 (BK-GHN-12)", Status = PayStatus.Authorized, Provider = "cod_settlement", BankCode = "VPBank", CreatedAt = now.AddDays(-1), AuthorizedAt = now.AddHours(-12), ExpiresAt = now.AddHours(24) },
             new() { OrgId = orgId, TxnRef = "TXN-DS-202607", OrderId = "ORD-TT-261207", Amount = 1_650_000, OrderInfo = "Hoàn tiền đơn TikTok #TT261207 — Khách hoàn hàng do đổi size", Status = PayStatus.PartiallyRefunded, Provider = "vietqr", BankCode = "ACB", VnpTransactionNo = "VQR-261207-07", CreatedAt = now.AddDays(-2), PaidAt = now.AddDays(-2).AddMinutes(4), RefundedAt = now.AddHours(-10), RefundReason = "Hoàn 50% theo thỏa thuận giữ sản phẩm", RefundedAmount = 825_000 },
-            new() { OrgId = orgId, TxnRef = "TXN-DS-202608", OrderId = "ORD-1688-NK08", Amount = 45_000_000, OrderInfo = "Chuyển khoản ủy thác NK lô LOT-CO-2026-01 — lỗi hạn mức ngày", Status = PayStatus.Failed, Provider = "bank_transfer", BankCode = "VCB", ResponseCode = "51", CreatedAt = now.AddHours(-12) }
+            new() { OrgId = orgId, TxnRef = "TXN-DS-202608", OrderId = "ORD-1688-NK08", Amount = 45_000_000, OrderInfo = "Chuyển khoản ủy thác NK lô LOT-CO-2026-01 — lỗi hạn mức ngày", Status = PayStatus.Failed, Provider = "bank_transfer", BankCode = "VCB", ResponseCode = "51", CreatedAt = now.AddHours(-12) },
+            new() { OrgId = orgId, TxnRef = "TXN-OVD-202601", OrderId = "ORD-B2B-OVD01", Amount = 28_500_000, OrderInfo = "Công nợ đối soát B2B Showroom Thủ Đô quá hạn T+18", Status = PayStatus.Pending, Provider = "bank_transfer", BankCode = "VCB", CreatedAt = now.AddDays(-18), ExpiresAt = now.AddDays(-15) },
+            new() { OrgId = orgId, TxnRef = "TXN-OVD-202602", OrderId = "ORD-COD-OVD02", Amount = 11_400_000, OrderInfo = "Đơn thu hộ COD DropshipOps VN quá hạn T+6", Status = PayStatus.Expired, Provider = "cod_settlement", BankCode = "TCB", CreatedAt = now.AddDays(-6), ExpiresAt = now.AddDays(-4) }
         };
 
         var existingRefs = (await db.Payments.Where(p => p.OrgId == orgId).Select(p => p.TxnRef).ToListAsync())
@@ -564,6 +566,106 @@ public static class Seeder
                 }
                 await db.SaveChangesAsync();
             }
+        }
+
+        // 15. Automated Dunning Rules (4 stages) & 5 initial execution logs
+        var existingDunningRules = (await db.DunningRules.Where(r => r.OrgId == orgId).Select(r => r.RuleCode).ToListAsync())
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        var seedRules = new[]
+        {
+            new DunningRule
+            {
+                OrgId = orgId, RuleCode = "DUN-STAGE-1", StageNo = 1,
+                StageLabel = "STAGE1 T+1..3 Nhắc tự động + PayLink",
+                MinOverdueDays = 1, MaxOverdueDays = 3, Channel = "Email", LateFeePct = 0m,
+                AutoPaymentLink = true, EscalateAction = "Gửi email nhắc thanh toán tự động kèm VietQR/PayLink", IsEnabled = true
+            },
+            new DunningRule
+            {
+                OrgId = orgId, RuleCode = "DUN-STAGE-2", StageNo = 2,
+                StageLabel = "STAGE2 T+4..7 ZNS/Email nhắc hạn",
+                MinOverdueDays = 4, MaxOverdueDays = 7, Channel = "Zalo", LateFeePct = 0.50m,
+                AutoPaymentLink = true, EscalateAction = "Gửi Zalo ZNS + Email nhắc nợ quá hạn đợt 2 kèm PayLink", IsEnabled = true
+            },
+            new DunningRule
+            {
+                OrgId = orgId, RuleCode = "DUN-STAGE-3", StageNo = 3,
+                StageLabel = "STAGE3 T+8..14 Áp phí trễ & cảnh báo tạm ngưng",
+                MinOverdueDays = 8, MaxOverdueDays = 14, Channel = "Sms", LateFeePct = 1.50m,
+                AutoPaymentLink = true, EscalateAction = "Áp phí phạt trễ hạn 1.5% & gửi SMS cảnh báo tạm ngưng giải ngân", IsEnabled = true
+            },
+            new DunningRule
+            {
+                OrgId = orgId, RuleCode = "DUN-STAGE-4", StageNo = 4,
+                StageLabel = "STAGE4 T+15+ Chuyển pháp chế / phong tỏa đối soát",
+                MinOverdueDays = 15, MaxOverdueDays = null, Channel = "Webhook", LateFeePct = 3.00m,
+                AutoPaymentLink = false, EscalateAction = "Chuyển hồ sơ pháp chế & kích hoạt webhook phong tỏa đối soát", IsEnabled = true
+            }
+        };
+
+        var addedRules = false;
+        foreach (var r in seedRules)
+        {
+            if (!existingDunningRules.Contains(r.RuleCode))
+            {
+                db.DunningRules.Add(r);
+                addedRules = true;
+            }
+        }
+        if (addedRules) await db.SaveChangesAsync();
+
+        if (!await db.DunningExecutionLogs.AnyAsync(l => l.OrgId == orgId))
+        {
+            var utcNow = DateTime.UtcNow;
+            db.DunningExecutionLogs.AddRange(
+                new DunningExecutionLog
+                {
+                    OrgId = orgId, RuleCode = "DUN-STAGE-1", StageNo = 1,
+                    InvoiceRef = "INV-2026-0701", MerchantName = "Công ty TNHH An Phát Logistics",
+                    PrincipalAmount = 4_200_000, LateFeeAmount = 0, DaysOverdue = 2, Channel = "Email",
+                    PaymentLinkUrl = "/payments?vietqr=INV-2026-0701&amount=4200000&stage=1",
+                    Status = "Settled", Note = "Khách hàng đã thanh toán qua PayLink sau nhắc đợt 1",
+                    ExecutedAtUtc = utcNow.AddDays(-9)
+                },
+                new DunningExecutionLog
+                {
+                    OrgId = orgId, RuleCode = "DUN-STAGE-2", StageNo = 2,
+                    InvoiceRef = "INV-2026-0708", MerchantName = "Showroom Ô tô Thủ Đô",
+                    PrincipalAmount = 15_600_000, LateFeeAmount = 78_000, DaysOverdue = 5, Channel = "Zalo",
+                    PaymentLinkUrl = "/payments?vietqr=INV-2026-0708&amount=15678000&stage=2",
+                    Status = "Settled", Note = "Đã tất toán đủ gốc + phí trễ hạn 0.5% qua VietQR",
+                    ExecutedAtUtc = utcNow.AddDays(-6)
+                },
+                new DunningExecutionLog
+                {
+                    OrgId = orgId, RuleCode = "DUN-STAGE-4", StageNo = 4,
+                    InvoiceRef = "INV-2026-0692", MerchantName = "Công ty CP Thương mại Nam Việt",
+                    PrincipalAmount = 42_000_000, LateFeeAmount = 1_260_000, DaysOverdue = 19, Channel = "Webhook",
+                    PaymentLinkUrl = "",
+                    Status = "Escalated", Note = "Đã chuyển hồ sơ pháp chế & phong tỏa ví đối soát",
+                    ExecutedAtUtc = utcNow.AddDays(-3)
+                },
+                new DunningExecutionLog
+                {
+                    OrgId = orgId, RuleCode = "DUN-STAGE-1", StageNo = 1,
+                    InvoiceRef = "TXN-REC-202502", MerchantName = "MiniPay Standard Merchant",
+                    PrincipalAmount = 3_200_000, LateFeeAmount = 0, DaysOverdue = 2, Channel = "Email",
+                    PaymentLinkUrl = "/payments?vietqr=TXN-REC-202502&amount=3200000&stage=1",
+                    Status = "Sent", Note = "Đã gửi nhắc đợt 1 khi quá hạn T+2; hiện đang ở T+10",
+                    ExecutedAtUtc = utcNow.AddDays(-7)
+                },
+                new DunningExecutionLog
+                {
+                    OrgId = orgId, RuleCode = "DUN-STAGE-1", StageNo = 1,
+                    InvoiceRef = "TXN-HYD-202606", MerchantName = "MiniPay Standard Merchant",
+                    PrincipalAmount = 6_400_000, LateFeeAmount = 0, DaysOverdue = 1, Channel = "Email",
+                    PaymentLinkUrl = "/payments?vietqr=TXN-HYD-202606&amount=6400000&stage=1",
+                    Status = "Sent", Note = "Đã gửi nhắc đợt 1 kèm PayLink; hiện chuyển sang T+4",
+                    ExecutedAtUtc = utcNow.AddDays(-2)
+                }
+            );
+            await db.SaveChangesAsync();
         }
     }
 
@@ -1026,6 +1128,40 @@ public static class Seeder
                     "UploadedBy" text NOT NULL,
                     "UploadedAt" timestamp NOT NULL
                 )
+                """,
+                """
+                CREATE TABLE IF NOT EXISTS "DunningRules" (
+                    "Id" bigserial PRIMARY KEY,
+                    "OrgId" uuid NOT NULL,
+                    "RuleCode" text NOT NULL,
+                    "StageNo" integer NOT NULL,
+                    "StageLabel" text NOT NULL,
+                    "MinOverdueDays" integer NOT NULL,
+                    "MaxOverdueDays" integer NULL,
+                    "Channel" text NOT NULL,
+                    "LateFeePct" numeric NOT NULL,
+                    "AutoPaymentLink" boolean NOT NULL,
+                    "EscalateAction" text NOT NULL,
+                    "IsEnabled" boolean NOT NULL
+                )
+                """,
+                """
+                CREATE TABLE IF NOT EXISTS "DunningExecutionLogs" (
+                    "Id" bigserial PRIMARY KEY,
+                    "OrgId" uuid NOT NULL,
+                    "RuleCode" text NOT NULL,
+                    "StageNo" integer NOT NULL,
+                    "InvoiceRef" text NOT NULL,
+                    "MerchantName" text NOT NULL,
+                    "PrincipalAmount" bigint NOT NULL,
+                    "LateFeeAmount" bigint NOT NULL,
+                    "DaysOverdue" integer NOT NULL,
+                    "Channel" text NOT NULL,
+                    "PaymentLinkUrl" text NOT NULL,
+                    "Status" text NOT NULL,
+                    "Note" text NOT NULL,
+                    "ExecutedAtUtc" timestamp NOT NULL
+                )
                 """
             };
             var conn = db.Database.GetDbConnection();
@@ -1089,7 +1225,9 @@ public static class Seeder
                 """CREATE TABLE IF NOT EXISTS "RollingReserveHolds" ("Id" INTEGER PRIMARY KEY AUTOINCREMENT, "OrgId" TEXT NOT NULL, "HoldCode" TEXT NOT NULL, "SettlementBatchCode" TEXT NOT NULL, "HoldAmount" INTEGER NOT NULL, "ReservePercent" TEXT NOT NULL, "HoldDays" INTEGER NOT NULL, "ReleaseDueAt" TEXT NOT NULL, "Status" TEXT NOT NULL, "ReleasedAt" TEXT NULL, "ReleasedBy" TEXT NULL, "JournalBatchId" TEXT NULL, "CreatedAt" TEXT NOT NULL);""",
                 """CREATE TABLE IF NOT EXISTS "OutboundWebhookLogs" ("Id" INTEGER PRIMARY KEY AUTOINCREMENT, "OrgId" TEXT NOT NULL, "EventCode" TEXT NOT NULL, "EventType" TEXT NOT NULL, "RefId" TEXT NOT NULL, "TargetUrl" TEXT NOT NULL, "PayloadJson" TEXT NOT NULL, "Signature" TEXT NOT NULL, "AttemptCount" INTEGER NOT NULL, "MaxAttempts" INTEGER NOT NULL, "Status" TEXT NOT NULL, "HttpStatusCode" INTEGER NOT NULL, "LatencyMs" INTEGER NOT NULL, "ResponseBody" TEXT NOT NULL, "NextRetryAt" TEXT NULL, "CreatedAt" TEXT NOT NULL, "LastAttemptAt" TEXT NULL);""",
                 """CREATE TABLE IF NOT EXISTS "BankFeeAuditItems" ("Id" INTEGER PRIMARY KEY AUTOINCREMENT, "OrgId" TEXT NOT NULL, "AuditCode" TEXT NOT NULL, "PaymentTxnRef" TEXT NOT NULL, "BankCode" TEXT NOT NULL, "ChannelCode" TEXT NOT NULL, "TxAmount" INTEGER NOT NULL, "ExpectedFeeVnd" INTEGER NOT NULL, "ExpectedCogsVnd" INTEGER NOT NULL, "ActualChargedFeeVnd" INTEGER NOT NULL, "VarianceVnd" INTEGER NOT NULL, "AuditStatus" TEXT NOT NULL, "Note" TEXT NOT NULL, "AuditedAt" TEXT NOT NULL);""",
-                """CREATE TABLE IF NOT EXISTS "ChargebackEvidences" ("Id" INTEGER PRIMARY KEY AUTOINCREMENT, "OrgId" TEXT NOT NULL, "ChargebackCaseId" INTEGER NOT NULL, "EvidenceCode" TEXT NOT NULL, "DocumentType" TEXT NOT NULL, "FileName" TEXT NOT NULL, "Summary" TEXT NOT NULL, "UploadedBy" TEXT NOT NULL, "UploadedAt" TEXT NOT NULL);"""
+                """CREATE TABLE IF NOT EXISTS "ChargebackEvidences" ("Id" INTEGER PRIMARY KEY AUTOINCREMENT, "OrgId" TEXT NOT NULL, "ChargebackCaseId" INTEGER NOT NULL, "EvidenceCode" TEXT NOT NULL, "DocumentType" TEXT NOT NULL, "FileName" TEXT NOT NULL, "Summary" TEXT NOT NULL, "UploadedBy" TEXT NOT NULL, "UploadedAt" TEXT NOT NULL);""",
+                """CREATE TABLE IF NOT EXISTS "DunningRules" ("Id" INTEGER PRIMARY KEY AUTOINCREMENT, "OrgId" TEXT NOT NULL, "RuleCode" TEXT NOT NULL, "StageNo" INTEGER NOT NULL, "StageLabel" TEXT NOT NULL, "MinOverdueDays" INTEGER NOT NULL, "MaxOverdueDays" INTEGER NULL, "Channel" TEXT NOT NULL, "LateFeePct" TEXT NOT NULL, "AutoPaymentLink" INTEGER NOT NULL, "EscalateAction" TEXT NOT NULL, "IsEnabled" INTEGER NOT NULL);""",
+                """CREATE TABLE IF NOT EXISTS "DunningExecutionLogs" ("Id" INTEGER PRIMARY KEY AUTOINCREMENT, "OrgId" TEXT NOT NULL, "RuleCode" TEXT NOT NULL, "StageNo" INTEGER NOT NULL, "InvoiceRef" TEXT NOT NULL, "MerchantName" TEXT NOT NULL, "PrincipalAmount" INTEGER NOT NULL, "LateFeeAmount" INTEGER NOT NULL, "DaysOverdue" INTEGER NOT NULL, "Channel" TEXT NOT NULL, "PaymentLinkUrl" TEXT NOT NULL, "Status" TEXT NOT NULL, "Note" TEXT NOT NULL, "ExecutedAtUtc" TEXT NOT NULL);"""
             ];
             foreach (var s in ddl)
             {

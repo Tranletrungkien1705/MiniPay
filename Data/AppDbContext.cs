@@ -31,6 +31,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> opt) : DbContext
     public DbSet<OutboundWebhookLog> OutboundWebhookLogs => Set<OutboundWebhookLog>();
     public DbSet<BankFeeAuditItem> BankFeeAuditItems => Set<BankFeeAuditItem>();
     public DbSet<ChargebackEvidence> ChargebackEvidences => Set<ChargebackEvidence>();
+    public DbSet<DunningRule> DunningRules => Set<DunningRule>();
+    public DbSet<DunningExecutionLog> DunningExecutionLogs => Set<DunningExecutionLog>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -84,5 +86,10 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> opt) : DbContext
         b.Entity<OutboundWebhookLog>().HasIndex(x => x.EventCode).IsUnique();
         b.Entity<BankFeeAuditItem>().HasIndex(x => x.AuditCode).IsUnique();
         b.Entity<ChargebackEvidence>().HasIndex(x => x.EvidenceCode).IsUnique();
+
+        b.Entity<DunningRule>().HasIndex(x => new { x.OrgId, x.RuleCode }).IsUnique();
+        b.Entity<DunningRule>().HasIndex(x => new { x.OrgId, x.StageNo });
+        b.Entity<DunningExecutionLog>().HasIndex(x => new { x.OrgId, x.InvoiceRef, x.StageNo });
+        b.Entity<DunningExecutionLog>().HasIndex(x => new { x.OrgId, x.ExecutedAtUtc });
     }
 }
