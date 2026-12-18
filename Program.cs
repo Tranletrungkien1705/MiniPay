@@ -42,6 +42,8 @@ builder.Services.AddSingleton<VnPayService>();
 builder.Services.AddSingleton<MomoService>();
 builder.Services.AddScoped<ReconcileService>();
 builder.Services.AddScoped<DunningService>();
+builder.Services.AddScoped<RecurringBillingService>();
+builder.Services.AddHostedService<AutoRenewalWorker>();
 builder.Services.AddSingleton<ExportService>();
 
 // SSO chung: tin token MiniSSO (OIDC RS256).
@@ -675,6 +677,7 @@ app.MapMasterAndBiEndpoints();
 app.MapWave23Endpoints();
 app.MapWebhookDlqEndpoints();
 app.MapDunningEndpoints();
+app.MapRecurringBillingEndpoints();
 app.UseVinaCorePlatform();
 
 // React BrowserRouter SPA Fallback

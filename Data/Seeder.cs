@@ -667,6 +667,191 @@ public static class Seeder
             );
             await db.SaveChangesAsync();
         }
+
+        // 16. Recurring Billing & Subscriptions (4 Plans, 6 Schedules, 6 Invoices, 4 Run Histories)
+        var existingPlanCodes = (await db.SubscriptionPlans.Where(p => p.OrgId == orgId).Select(p => p.PlanCode).ToListAsync())
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        var seedPlans = new[]
+        {
+            new SubscriptionPlan
+            {
+                OrgId = orgId, PlanCode = "PLAN-PRO-M", PlanName = "Gói Cổng Thanh toán Pro (Tháng)",
+                Description = "Thu phí hạ tầng thanh toán VietQR + Đối soát tự động T+1 cho doanh nghiệp",
+                IntervalUnit = "Monthly", IntervalCount = 1, AmountVnd = 2_500_000, TrialDays = 14, AutoRenew = true, IsActive = true
+            },
+            new SubscriptionPlan
+            {
+                OrgId = orgId, PlanCode = "PLAN-ENT-Q", PlanName = "Gói Escrow Enterprise (Quý)",
+                Description = "Quản lý tài khoản Escrow TT40, Split Payout đa bên và Webhook SLA 99.95%",
+                IntervalUnit = "Quarterly", IntervalCount = 1, AmountVnd = 12_000_000, TrialDays = 0, AutoRenew = true, IsActive = true
+            },
+            new SubscriptionPlan
+            {
+                OrgId = orgId, PlanCode = "PLAN-POS-Y", PlanName = "Gói Kết nối POS & Bảo trì Năm",
+                Description = "Thuê bao duy trì kết nối máy POS/QR động không giới hạn giao dịch trong năm",
+                IntervalUnit = "Yearly", IntervalCount = 1, AmountVnd = 36_000_000, TrialDays = 30, AutoRenew = true, IsActive = true
+            },
+            new SubscriptionPlan
+            {
+                OrgId = orgId, PlanCode = "PLAN-COD-W", PlanName = "Gói Đối soát COD Tuần",
+                Description = "Gói đối soát tự động đơn COD đa sàn vận chuyển theo chu kỳ hàng tuần",
+                IntervalUnit = "Weekly", IntervalCount = 1, AmountVnd = 850_000, TrialDays = 7, AutoRenew = true, IsActive = true
+            }
+        };
+        var addedPlans = false;
+        foreach (var sp in seedPlans)
+        {
+            if (!existingPlanCodes.Contains(sp.PlanCode))
+            {
+                db.SubscriptionPlans.Add(sp);
+                addedPlans = true;
+            }
+        }
+        if (addedPlans) await db.SaveChangesAsync();
+
+        var planByCode = (await db.SubscriptionPlans.Where(p => p.OrgId == orgId).ToListAsync())
+            .GroupBy(p => p.PlanCode, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+
+        if (!await db.BillingSchedules.AnyAsync(s => s.OrgId == orgId))
+        {
+            var utcNow = DateTime.UtcNow;
+            var proPlan = planByCode.GetValueOrDefault("PLAN-PRO-M");
+            var entPlan = planByCode.GetValueOrDefault("PLAN-ENT-Q");
+            var posPlan = planByCode.GetValueOrDefault("PLAN-POS-Y");
+            var codPlan = planByCode.GetValueOrDefault("PLAN-COD-W");
+
+            var schedules = new List<BillingSchedule>
+            {
+                new()
+                {
+                    OrgId = orgId, ScheduleCode = "SUB-2026-001", SubscriptionPlanId = proPlan?.Id,
+                    PlanCode = "PLAN-PRO-M", PlanName = "Gói Cổng Thanh toán Pro (Tháng)",
+                    CustomerName = "Showroom Ô tô Thủ Đô", CustomerEmail = "ketoan@autothudo.vn", CustomerTaxCode = "0109223344",
+                    AmountVnd = 2_500_000, IntervalUnit = "Monthly", IntervalCount = 1, DayOfMonth = 1,
+                    Status = "Active", AutoRenew = true, AutoIssuePaymentLink = true,
+                    NextRunAtUtc = utcNow.AddHours(-3), LastRunAtUtc = utcNow.AddMonths(-1), TotalRunsCount = 4, TotalBilledVnd = 10_000_000
+                },
+                new()
+                {
+                    OrgId = orgId, ScheduleCode = "SUB-2026-002", SubscriptionPlanId = entPlan?.Id,
+                    PlanCode = "PLAN-ENT-Q", PlanName = "Gói Escrow Enterprise (Quý)",
+                    CustomerName = "DropshipOps VN Fulfillment", CustomerEmail = "finance@dropshipops.vn", CustomerTaxCode = "0315678901",
+                    AmountVnd = 12_000_000, IntervalUnit = "Quarterly", IntervalCount = 1, DayOfMonth = 5,
+                    Status = "Active", AutoRenew = true, AutoIssuePaymentLink = true,
+                    NextRunAtUtc = utcNow.AddDays(5), LastRunAtUtc = utcNow.AddMonths(-3), TotalRunsCount = 2, TotalBilledVnd = 24_000_000
+                },
+                new()
+                {
+                    OrgId = orgId, ScheduleCode = "SUB-2026-003", SubscriptionPlanId = posPlan?.Id,
+                    PlanCode = "PLAN-POS-Y", PlanName = "Gói Kết nối POS & Bảo trì Năm",
+                    CustomerName = "Hệ thống Siêu thị Sài Gòn Mart", CustomerEmail = "ap@saigon-mart.vn", CustomerTaxCode = "0301122334",
+                    AmountVnd = 36_000_000, IntervalUnit = "Yearly", IntervalCount = 1, DayOfMonth = 15,
+                    Status = "Active", AutoRenew = true, AutoIssuePaymentLink = true,
+                    NextRunAtUtc = utcNow.AddDays(12), LastRunAtUtc = utcNow.AddYears(-1), TotalRunsCount = 1, TotalBilledVnd = 36_000_000
+                },
+                new()
+                {
+                    OrgId = orgId, ScheduleCode = "SUB-2026-004", SubscriptionPlanId = codPlan?.Id,
+                    PlanCode = "PLAN-COD-W", PlanName = "Gói Đối soát COD Tuần",
+                    CustomerName = "Công ty TNHH Phúc Khang Retail", CustomerEmail = "ops@phuckhang.vn", CustomerTaxCode = "0314455667",
+                    AmountVnd = 850_000, IntervalUnit = "Weekly", IntervalCount = 1, DayOfMonth = 1,
+                    Status = "Active", AutoRenew = true, AutoIssuePaymentLink = true,
+                    NextRunAtUtc = utcNow.AddHours(-1), LastRunAtUtc = utcNow.AddDays(-7), TotalRunsCount = 6, TotalBilledVnd = 5_100_000
+                },
+                new()
+                {
+                    OrgId = orgId, ScheduleCode = "SUB-2026-005", SubscriptionPlanId = proPlan?.Id,
+                    PlanCode = "PLAN-PRO-M", PlanName = "Gói Cổng Thanh toán Pro (Tháng)",
+                    CustomerName = "Công ty CP Dịch vụ Số Nam Việt", CustomerEmail = "billing@namvietdigital.vn", CustomerTaxCode = "0108899001",
+                    AmountVnd = 2_500_000, IntervalUnit = "Monthly", IntervalCount = 1, DayOfMonth = 10,
+                    Status = "Paused", AutoRenew = false, AutoIssuePaymentLink = true,
+                    PauseReason = "Khách hàng tạm ngưng nâng cấp hệ thống ERP đến hết tháng", PausedAtUtc = utcNow.AddDays(-4),
+                    NextRunAtUtc = utcNow.AddDays(18), LastRunAtUtc = utcNow.AddMonths(-1), TotalRunsCount = 3, TotalBilledVnd = 7_500_000
+                },
+                new()
+                {
+                    OrgId = orgId, ScheduleCode = "SUB-2026-006", SubscriptionPlanId = entPlan?.Id,
+                    PlanCode = "PLAN-ENT-Q", PlanName = "Gói Escrow Enterprise (Quý)",
+                    CustomerName = "Hoàng Hà Retail Group", CustomerEmail = "treasury@hoangha-retail.vn", CustomerTaxCode = "0107766554",
+                    AmountVnd = 15_000_000, IntervalUnit = "Quarterly", IntervalCount = 1, DayOfMonth = 20,
+                    Status = "Active", AutoRenew = true, AutoIssuePaymentLink = true,
+                    NextRunAtUtc = utcNow.AddDays(22), LastRunAtUtc = utcNow.AddMonths(-3), TotalRunsCount = 2, TotalBilledVnd = 30_000_000
+                }
+            };
+
+            db.BillingSchedules.AddRange(schedules);
+            await db.SaveChangesAsync();
+
+            db.RecurringInvoices.AddRange(
+                new RecurringInvoice
+                {
+                    OrgId = orgId, BillingScheduleId = schedules[0].Id, ScheduleCode = "SUB-2026-001",
+                    InvoiceCode = "RINV-202611-001", CustomerName = schedules[0].CustomerName,
+                    PeriodLabel = "Kỳ 11/2026", AmountVnd = 2_500_000, VatAmountVnd = 250_000, TotalAmountVnd = 2_750_000,
+                    PaymentTxnRef = "TXN-SUB-202611-001", PaymentLinkUrl = "/payments?vietqr=TXN-SUB-202611-001&amount=2750000",
+                    Status = "Paid", IssuedAtUtc = utcNow.AddDays(-32), DueAtUtc = utcNow.AddDays(-25), PaidAtUtc = utcNow.AddDays(-30)
+                },
+                new RecurringInvoice
+                {
+                    OrgId = orgId, BillingScheduleId = schedules[1].Id, ScheduleCode = "SUB-2026-002",
+                    InvoiceCode = "RINV-2026Q3-002", CustomerName = schedules[1].CustomerName,
+                    PeriodLabel = "Quý 3/2026", AmountVnd = 12_000_000, VatAmountVnd = 1_200_000, TotalAmountVnd = 13_200_000,
+                    PaymentTxnRef = "TXN-SUB-2026Q3-002", PaymentLinkUrl = "/payments?vietqr=TXN-SUB-2026Q3-002&amount=13200000",
+                    Status = "Paid", IssuedAtUtc = utcNow.AddDays(-85), DueAtUtc = utcNow.AddDays(-78), PaidAtUtc = utcNow.AddDays(-82)
+                },
+                new RecurringInvoice
+                {
+                    OrgId = orgId, BillingScheduleId = schedules[2].Id, ScheduleCode = "SUB-2026-003",
+                    InvoiceCode = "RINV-2026Y-003", CustomerName = schedules[2].CustomerName,
+                    PeriodLabel = "Năm 2026", AmountVnd = 36_000_000, VatAmountVnd = 3_600_000, TotalAmountVnd = 39_600_000,
+                    PaymentTxnRef = "TXN-SUB-2026Y-003", PaymentLinkUrl = "/payments?vietqr=TXN-SUB-2026Y-003&amount=39600000",
+                    Status = "Paid", IssuedAtUtc = utcNow.AddDays(-120), DueAtUtc = utcNow.AddDays(-110), PaidAtUtc = utcNow.AddDays(-115)
+                },
+                new RecurringInvoice
+                {
+                    OrgId = orgId, BillingScheduleId = schedules[3].Id, ScheduleCode = "SUB-2026-004",
+                    InvoiceCode = "RINV-2026W49-004", CustomerName = schedules[3].CustomerName,
+                    PeriodLabel = "Tuần 49/2026", AmountVnd = 850_000, VatAmountVnd = 85_000, TotalAmountVnd = 935_000,
+                    PaymentTxnRef = "TXN-SUB-2026W49-004", PaymentLinkUrl = "/payments?vietqr=TXN-SUB-2026W49-004&amount=935000",
+                    Status = "Issued", IssuedAtUtc = utcNow.AddDays(-7), DueAtUtc = utcNow.AddDays(2)
+                },
+                new RecurringInvoice
+                {
+                    OrgId = orgId, BillingScheduleId = schedules[4].Id, ScheduleCode = "SUB-2026-005",
+                    InvoiceCode = "RINV-202611-005", CustomerName = schedules[4].CustomerName,
+                    PeriodLabel = "Kỳ 11/2026", AmountVnd = 2_500_000, VatAmountVnd = 250_000, TotalAmountVnd = 2_750_000,
+                    PaymentTxnRef = "TXN-SUB-202611-005", PaymentLinkUrl = "/payments?vietqr=TXN-SUB-202611-005&amount=2750000",
+                    Status = "Overdue", IssuedAtUtc = utcNow.AddDays(-28), DueAtUtc = utcNow.AddDays(-21)
+                },
+                new RecurringInvoice
+                {
+                    OrgId = orgId, BillingScheduleId = schedules[5].Id, ScheduleCode = "SUB-2026-006",
+                    InvoiceCode = "RINV-2026Q3-006", CustomerName = schedules[5].CustomerName,
+                    PeriodLabel = "Quý 3/2026", AmountVnd = 15_000_000, VatAmountVnd = 1_500_000, TotalAmountVnd = 16_500_000,
+                    PaymentTxnRef = "TXN-SUB-2026Q3-006", PaymentLinkUrl = "/payments?vietqr=TXN-SUB-2026Q3-006&amount=16500000",
+                    Status = "Paid", IssuedAtUtc = utcNow.AddDays(-60), DueAtUtc = utcNow.AddDays(-53), PaidAtUtc = utcNow.AddDays(-56)
+                }
+            );
+
+            db.RecurringRunHistories.AddRange(
+                new RecurringRunHistory
+                {
+                    OrgId = orgId, BillingScheduleId = schedules[0].Id, RunBatchCode = "RUN-20261115-01",
+                    TriggerMode = "AutoWorker", EvaluatedCount = 4, GeneratedCount = 2, TotalBilledVnd = 5_500_000,
+                    Status = "Success", SummaryNote = "AutoRenewalWorker phát hành 2 hóa đơn chu kỳ tháng", ExecutedBy = "AutoRenewalWorker", ExecutedAtUtc = utcNow.AddDays(-32)
+                },
+                new RecurringRunHistory
+                {
+                    OrgId = orgId, BillingScheduleId = schedules[3].Id, RunBatchCode = "RUN-20261210-02",
+                    TriggerMode = "AutoWorker", EvaluatedCount = 1, GeneratedCount = 1, TotalBilledVnd = 935_000,
+                    Status = "Success", SummaryNote = "Phát hành hóa đơn gói đối soát COD tuần 49", ExecutedBy = "AutoRenewalWorker", ExecutedAtUtc = utcNow.AddDays(-7)
+                }
+            );
+
+            await db.SaveChangesAsync();
+        }
     }
 
     private static ReconcileDetail Detail(long batchId, Guid org, string bankTxnNo, string txnRef, long amount, string sender, string receiver, string remark, MatchStatus status, long? payId, long? sysAmount, string reason, DateTime? matchedAt)
@@ -1162,6 +1347,100 @@ public static class Seeder
                     "Note" text NOT NULL,
                     "ExecutedAtUtc" timestamp NOT NULL
                 )
+                """,
+                """
+                CREATE TABLE IF NOT EXISTS "DunningInvoicePauses" (
+                    "Id" bigserial PRIMARY KEY,
+                    "OrgId" uuid NOT NULL,
+                    "PaymentIntentId" bigint NULL,
+                    "InvoiceRef" text NOT NULL,
+                    "IsPaused" boolean NOT NULL,
+                    "PauseReason" text NOT NULL,
+                    "PausedBy" text NOT NULL,
+                    "PausedAtUtc" timestamp NOT NULL,
+                    "ResumedAtUtc" timestamp NULL
+                )
+                """,
+                """
+                CREATE TABLE IF NOT EXISTS "SubscriptionPlans" (
+                    "Id" bigserial PRIMARY KEY,
+                    "OrgId" uuid NOT NULL,
+                    "PlanCode" text NOT NULL,
+                    "PlanName" text NOT NULL,
+                    "Description" text NOT NULL,
+                    "IntervalUnit" text NOT NULL,
+                    "IntervalCount" integer NOT NULL,
+                    "AmountVnd" bigint NOT NULL,
+                    "TrialDays" integer NOT NULL,
+                    "AutoRenew" boolean NOT NULL,
+                    "IsActive" boolean NOT NULL,
+                    "CreatedAtUtc" timestamp NOT NULL
+                )
+                """,
+                """
+                CREATE TABLE IF NOT EXISTS "BillingSchedules" (
+                    "Id" bigserial PRIMARY KEY,
+                    "OrgId" uuid NOT NULL,
+                    "ScheduleCode" text NOT NULL,
+                    "SubscriptionPlanId" bigint NULL,
+                    "PlanCode" text NOT NULL,
+                    "PlanName" text NOT NULL,
+                    "CustomerName" text NOT NULL,
+                    "CustomerEmail" text NOT NULL,
+                    "CustomerTaxCode" text NOT NULL,
+                    "AmountVnd" bigint NOT NULL,
+                    "IntervalUnit" text NOT NULL,
+                    "IntervalCount" integer NOT NULL,
+                    "DayOfMonth" integer NOT NULL,
+                    "Status" text NOT NULL,
+                    "AutoRenew" boolean NOT NULL,
+                    "AutoIssuePaymentLink" boolean NOT NULL,
+                    "NextRunAtUtc" timestamp NOT NULL,
+                    "LastRunAtUtc" timestamp NULL,
+                    "TotalRunsCount" integer NOT NULL,
+                    "TotalBilledVnd" bigint NOT NULL,
+                    "PauseReason" text NOT NULL,
+                    "PausedAtUtc" timestamp NULL,
+                    "CreatedAtUtc" timestamp NOT NULL,
+                    "UpdatedAtUtc" timestamp NOT NULL
+                )
+                """,
+                """
+                CREATE TABLE IF NOT EXISTS "RecurringInvoices" (
+                    "Id" bigserial PRIMARY KEY,
+                    "OrgId" uuid NOT NULL,
+                    "BillingScheduleId" bigint NOT NULL,
+                    "ScheduleCode" text NOT NULL,
+                    "InvoiceCode" text NOT NULL,
+                    "CustomerName" text NOT NULL,
+                    "PeriodLabel" text NOT NULL,
+                    "AmountVnd" bigint NOT NULL,
+                    "VatAmountVnd" bigint NOT NULL,
+                    "TotalAmountVnd" bigint NOT NULL,
+                    "PaymentIntentId" bigint NULL,
+                    "PaymentTxnRef" text NOT NULL,
+                    "PaymentLinkUrl" text NOT NULL,
+                    "Status" text NOT NULL,
+                    "IssuedAtUtc" timestamp NOT NULL,
+                    "DueAtUtc" timestamp NOT NULL,
+                    "PaidAtUtc" timestamp NULL
+                )
+                """,
+                """
+                CREATE TABLE IF NOT EXISTS "RecurringRunHistories" (
+                    "Id" bigserial PRIMARY KEY,
+                    "OrgId" uuid NOT NULL,
+                    "BillingScheduleId" bigint NULL,
+                    "RunBatchCode" text NOT NULL,
+                    "TriggerMode" text NOT NULL,
+                    "EvaluatedCount" integer NOT NULL,
+                    "GeneratedCount" integer NOT NULL,
+                    "TotalBilledVnd" bigint NOT NULL,
+                    "Status" text NOT NULL,
+                    "SummaryNote" text NOT NULL,
+                    "ExecutedBy" text NOT NULL,
+                    "ExecutedAtUtc" timestamp NOT NULL
+                )
                 """
             };
             var conn = db.Database.GetDbConnection();
@@ -1227,7 +1506,12 @@ public static class Seeder
                 """CREATE TABLE IF NOT EXISTS "BankFeeAuditItems" ("Id" INTEGER PRIMARY KEY AUTOINCREMENT, "OrgId" TEXT NOT NULL, "AuditCode" TEXT NOT NULL, "PaymentTxnRef" TEXT NOT NULL, "BankCode" TEXT NOT NULL, "ChannelCode" TEXT NOT NULL, "TxAmount" INTEGER NOT NULL, "ExpectedFeeVnd" INTEGER NOT NULL, "ExpectedCogsVnd" INTEGER NOT NULL, "ActualChargedFeeVnd" INTEGER NOT NULL, "VarianceVnd" INTEGER NOT NULL, "AuditStatus" TEXT NOT NULL, "Note" TEXT NOT NULL, "AuditedAt" TEXT NOT NULL);""",
                 """CREATE TABLE IF NOT EXISTS "ChargebackEvidences" ("Id" INTEGER PRIMARY KEY AUTOINCREMENT, "OrgId" TEXT NOT NULL, "ChargebackCaseId" INTEGER NOT NULL, "EvidenceCode" TEXT NOT NULL, "DocumentType" TEXT NOT NULL, "FileName" TEXT NOT NULL, "Summary" TEXT NOT NULL, "UploadedBy" TEXT NOT NULL, "UploadedAt" TEXT NOT NULL);""",
                 """CREATE TABLE IF NOT EXISTS "DunningRules" ("Id" INTEGER PRIMARY KEY AUTOINCREMENT, "OrgId" TEXT NOT NULL, "RuleCode" TEXT NOT NULL, "StageNo" INTEGER NOT NULL, "StageLabel" TEXT NOT NULL, "MinOverdueDays" INTEGER NOT NULL, "MaxOverdueDays" INTEGER NULL, "Channel" TEXT NOT NULL, "LateFeePct" TEXT NOT NULL, "AutoPaymentLink" INTEGER NOT NULL, "EscalateAction" TEXT NOT NULL, "IsEnabled" INTEGER NOT NULL);""",
-                """CREATE TABLE IF NOT EXISTS "DunningExecutionLogs" ("Id" INTEGER PRIMARY KEY AUTOINCREMENT, "OrgId" TEXT NOT NULL, "RuleCode" TEXT NOT NULL, "StageNo" INTEGER NOT NULL, "InvoiceRef" TEXT NOT NULL, "MerchantName" TEXT NOT NULL, "PrincipalAmount" INTEGER NOT NULL, "LateFeeAmount" INTEGER NOT NULL, "DaysOverdue" INTEGER NOT NULL, "Channel" TEXT NOT NULL, "PaymentLinkUrl" TEXT NOT NULL, "Status" TEXT NOT NULL, "Note" TEXT NOT NULL, "ExecutedAtUtc" TEXT NOT NULL);"""
+                """CREATE TABLE IF NOT EXISTS "DunningExecutionLogs" ("Id" INTEGER PRIMARY KEY AUTOINCREMENT, "OrgId" TEXT NOT NULL, "RuleCode" TEXT NOT NULL, "StageNo" INTEGER NOT NULL, "InvoiceRef" TEXT NOT NULL, "MerchantName" TEXT NOT NULL, "PrincipalAmount" INTEGER NOT NULL, "LateFeeAmount" INTEGER NOT NULL, "DaysOverdue" INTEGER NOT NULL, "Channel" TEXT NOT NULL, "PaymentLinkUrl" TEXT NOT NULL, "Status" TEXT NOT NULL, "Note" TEXT NOT NULL, "ExecutedAtUtc" TEXT NOT NULL);""",
+                """CREATE TABLE IF NOT EXISTS "DunningInvoicePauses" ("Id" INTEGER PRIMARY KEY AUTOINCREMENT, "OrgId" TEXT NOT NULL, "PaymentIntentId" INTEGER NULL, "InvoiceRef" TEXT NOT NULL, "IsPaused" INTEGER NOT NULL, "PauseReason" TEXT NOT NULL, "PausedBy" TEXT NOT NULL, "PausedAtUtc" TEXT NOT NULL, "ResumedAtUtc" TEXT NULL);""",
+                """CREATE TABLE IF NOT EXISTS "SubscriptionPlans" ("Id" INTEGER PRIMARY KEY AUTOINCREMENT, "OrgId" TEXT NOT NULL, "PlanCode" TEXT NOT NULL, "PlanName" TEXT NOT NULL, "Description" TEXT NOT NULL, "IntervalUnit" TEXT NOT NULL, "IntervalCount" INTEGER NOT NULL, "AmountVnd" INTEGER NOT NULL, "TrialDays" INTEGER NOT NULL, "AutoRenew" INTEGER NOT NULL, "IsActive" INTEGER NOT NULL, "CreatedAtUtc" TEXT NOT NULL);""",
+                """CREATE TABLE IF NOT EXISTS "BillingSchedules" ("Id" INTEGER PRIMARY KEY AUTOINCREMENT, "OrgId" TEXT NOT NULL, "ScheduleCode" TEXT NOT NULL, "SubscriptionPlanId" INTEGER NULL, "PlanCode" TEXT NOT NULL, "PlanName" TEXT NOT NULL, "CustomerName" TEXT NOT NULL, "CustomerEmail" TEXT NOT NULL, "CustomerTaxCode" TEXT NOT NULL, "AmountVnd" INTEGER NOT NULL, "IntervalUnit" TEXT NOT NULL, "IntervalCount" INTEGER NOT NULL, "DayOfMonth" INTEGER NOT NULL, "Status" TEXT NOT NULL, "AutoRenew" INTEGER NOT NULL, "AutoIssuePaymentLink" INTEGER NOT NULL, "NextRunAtUtc" TEXT NOT NULL, "LastRunAtUtc" TEXT NULL, "TotalRunsCount" INTEGER NOT NULL, "TotalBilledVnd" INTEGER NOT NULL, "PauseReason" TEXT NOT NULL, "PausedAtUtc" TEXT NULL, "CreatedAtUtc" TEXT NOT NULL, "UpdatedAtUtc" TEXT NOT NULL);""",
+                """CREATE TABLE IF NOT EXISTS "RecurringInvoices" ("Id" INTEGER PRIMARY KEY AUTOINCREMENT, "OrgId" TEXT NOT NULL, "BillingScheduleId" INTEGER NOT NULL, "ScheduleCode" TEXT NOT NULL, "InvoiceCode" TEXT NOT NULL, "CustomerName" TEXT NOT NULL, "PeriodLabel" TEXT NOT NULL, "AmountVnd" INTEGER NOT NULL, "VatAmountVnd" INTEGER NOT NULL, "TotalAmountVnd" INTEGER NOT NULL, "PaymentIntentId" INTEGER NULL, "PaymentTxnRef" TEXT NOT NULL, "PaymentLinkUrl" TEXT NOT NULL, "Status" TEXT NOT NULL, "IssuedAtUtc" TEXT NOT NULL, "DueAtUtc" TEXT NOT NULL, "PaidAtUtc" TEXT NULL);""",
+                """CREATE TABLE IF NOT EXISTS "RecurringRunHistories" ("Id" INTEGER PRIMARY KEY AUTOINCREMENT, "OrgId" TEXT NOT NULL, "BillingScheduleId" INTEGER NULL, "RunBatchCode" TEXT NOT NULL, "TriggerMode" TEXT NOT NULL, "EvaluatedCount" INTEGER NOT NULL, "GeneratedCount" INTEGER NOT NULL, "TotalBilledVnd" INTEGER NOT NULL, "Status" TEXT NOT NULL, "SummaryNote" TEXT NOT NULL, "ExecutedBy" TEXT NOT NULL, "ExecutedAtUtc" TEXT NOT NULL);"""
             ];
             foreach (var s in ddl)
             {

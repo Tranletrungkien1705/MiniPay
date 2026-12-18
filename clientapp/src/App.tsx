@@ -15,9 +15,10 @@ import { SettlementsPage } from './pages/SettlementsPage';
 import { SettlementDetailPage } from './pages/SettlementDetailPage';
 import { MastersPage } from './pages/MastersPage';
 import { WebhooksPage } from './pages/WebhooksPage';
-import { WebhookDlqPage } from './pages/WebhookDlqPage.jsx';
+import { DlqInspectorPage } from './pages/DlqInspectorPage';
 import { FeeAuditPage } from './pages/FeeAuditPage';
-import { DunningCenterPage } from './pages/DunningCenterPage';
+import { DunningCenterPage, DunningSchedulesPage } from './pages/DunningCenterPage';
+import { RecurringInvoicesPage } from './pages/RecurringInvoicesPage';
 
 function AppRoutes() {
   const navigate = useNavigate();
@@ -123,9 +124,13 @@ function AppRoutes() {
           element={<SettlementDetailPage onFlash={onFlash} refreshTick={refreshTick} onChanged={bump} />}
         />
         <Route path="/webhooks" element={<WebhooksPage onFlash={onFlash} refreshTick={refreshTick} />} />
-        <Route path="/webhook-dlq" element={<WebhookDlqPage onFlash={onFlash} refreshTick={refreshTick} />} />
+        <Route path="/webhook-dlq" element={<DlqInspectorPage onFlash={onFlash} refreshTick={refreshTick} />} />
+        <Route path="/webhooks/dlq" element={<DlqInspectorPage onFlash={onFlash} refreshTick={refreshTick} />} />
         <Route path="/fee-audit" element={<FeeAuditPage onFlash={onFlash} refreshTick={refreshTick} />} />
+        <Route path="/recurring-billing" element={<RecurringInvoicesPage onFlash={onFlash} refreshTick={refreshTick} onChanged={bump} />} />
+        <Route path="/subscriptions" element={<Navigate to="/recurring-billing" replace />} />
         <Route path="/dunning" element={<DunningCenterPage onFlash={onFlash} refreshTick={refreshTick} onChanged={bump} />} />
+        <Route path="/dunning/schedules" element={<DunningSchedulesPage onFlash={onFlash} onUpdated={bump} />} />
 
         <Route path="/masters/merchants" element={<MastersPage masterKey="merchants" onFlash={onFlash} />} />
         <Route path="/masters/bank-accounts" element={<MastersPage masterKey="bank-accounts" onFlash={onFlash} />} />

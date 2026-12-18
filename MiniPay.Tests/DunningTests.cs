@@ -184,6 +184,49 @@ public sealed class DunningTests
             // Escalate on already-settled log is rejected
             var badEscResp = await client.PostAsJsonAsync($"/api/v1/dunning/logs/{targetLogId}/escalate", new { note = "Should fail" });
             Assert.Equal(HttpStatusCode.BadRequest, badEscResp.StatusCode);
+
+            // 8. Schedules, Cadence Update, Run-Preview, Pause/Resume Invoice & Chase History
+            var schedJson = await client.GetFromJsonAsync<JsonElement>("/api/v1/dunning/schedules");
+            Assert.Equal(4, schedJson.GetProperty("items").GetArrayLength());
+
+            var editRuleId = rules[1].GetProperty("id").GetInt64();
+            var editSchedResp = await client.PutAsJsonAsync($"/api/v1/dunning/schedules/{editRuleId}", new
+            {
+                stageLabel = "STAGE2 T+4..7 ZNS/Email (Đã chỉnh sửa)",
+                minOverdueDays = 4,
+                maxOverdueDays = 7,
+                channel = "Zalo",
+                lateFeePct = 0.75m,
+                autoPaymentLink = true,
+                escalateAction = "Gửi Zalo ZNS + Email nhắc hạn",
+                isEnabled = true
+            });
+            Assert.Equal(HttpStatusCode.OK, editSchedResp.StatusCode);
+            Assert.Equal(0.75m, (await editSchedResp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("item").GetProperty("lateFeePct").GetDecimal());
+
+            var previewGet = await client.GetFromJsonAsync<JsonElement>("/api/v1/dunning/run-preview");
+            Assert.True(previewGet.GetProperty("dryRun").GetBoolean());
+
+            var targetCand = candidates.First(c => c.GetProperty("matchedStageNo").GetInt32() >= 2);
+            var targetPayId = targetCand.GetProperty("paymentIntentId").GetInt64();
+            var targetInvRef = targetCand.GetProperty("invoiceRef").GetString()!;
+
+            var pauseResp = await client.PostAsJsonAsync($"/api/v1/invoices/{targetPayId}/dunning/pause", new { paused = true, reason = "Đang đối soát sao kê ngân hàng" });
+            Assert.Equal(HttpStatusCode.OK, pauseResp.StatusCode);
+            Assert.True((await pauseResp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("isPaused").GetBoolean());
+
+            var candAfterPause = (await client.GetFromJsonAsync<JsonElement>("/api/v1/dunning/candidates")).GetProperty("items").EnumerateArray().ToList();
+            var pausedCand = candAfterPause.First(c => c.GetProperty("invoiceRef").GetString() == targetInvRef);
+            Assert.True(pausedCand.GetProperty("isPaused").GetBoolean());
+            Assert.False(pausedCand.GetProperty("actionable").GetBoolean());
+
+            var historyJson = await client.GetFromJsonAsync<JsonElement>($"/api/v1/dunning/invoices/{Uri.EscapeDataString(targetInvRef)}/history");
+            Assert.True(historyJson.GetProperty("isPaused").GetBoolean());
+            Assert.True(historyJson.GetProperty("audits").GetArrayLength() >= 1);
+
+            var resumeResp = await client.PostAsJsonAsync($"/api/v1/invoices/{targetPayId}/dunning/pause", new { paused = false });
+            Assert.Equal(HttpStatusCode.OK, resumeResp.StatusCode);
+            Assert.False((await resumeResp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("isPaused").GetBoolean());
         }
         finally
         {

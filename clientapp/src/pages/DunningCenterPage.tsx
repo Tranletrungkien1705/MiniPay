@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { apiFetch, exportCurrentTable, fmtDate, fmtMoney } from '../api/client';
+import { BackdropModal } from '../components/BackdropModal';
 import { ColumnDef, DataTablePaged } from '../components/DataTablePaged';
 import { useVinaPageExport } from '../vinacore-ui';
 
-interface DunningRule {
+export interface DunningRule {
   id: number;
   orgId: string;
   ruleCode: string;
@@ -19,7 +20,7 @@ interface DunningRule {
   isEnabled: boolean;
 }
 
-interface DunningCandidate {
+export interface DunningCandidate {
   paymentIntentId: number;
   invoiceRef: string;
   orderId: string;
@@ -41,9 +42,12 @@ interface DunningCandidate {
   ruleEnabled: boolean;
   alreadySentForStage: boolean;
   actionable: boolean;
+  isPaused?: boolean;
+  pauseReason?: string;
+  pausedAtUtc?: string | null;
 }
 
-interface DunningExecutionLog {
+export interface DunningExecutionLog {
   id: number;
   orgId: string;
   ruleCode: string;
@@ -82,9 +86,29 @@ interface SweepResponse {
   matchedCount: number;
   createdCount: number;
   skippedCount: number;
+  pausedCount?: number;
   totalPrincipalAmount: number;
   totalLateFeeAmount: number;
   message: string;
+}
+
+interface ChaseHistoryResponse {
+  invoiceRef: string;
+  paymentIntentId: number | null;
+  principalAmount: number;
+  paymentStatus: string;
+  isPaused: boolean;
+  pauseReason: string;
+  pausedAtUtc: string | null;
+  pausedBy: string | null;
+  logs: DunningExecutionLog[];
+  audits: Array<{
+    id: number;
+    userEmail: string;
+    action: string;
+    detail: string;
+    createdAt: string;
+  }>;
 }
 
 interface DunningCenterPageProps {
@@ -98,7 +122,6 @@ function stageTone(stageNo: number | null): string {
     case 1:
       return 'info';
     case 2:
-      return 'warn';
     case 3:
       return 'warn';
     case 4:
@@ -119,6 +142,560 @@ function logStatusBadge(status: string): { label: string; cls: string } {
       return { label: 'Đã gửi (Sent)', cls: 'badge info' };
   }
 }
+
+export const DunningCadenceEditor: React.FC<{
+  rule: DunningRule | null;
+  saving: boolean;
+  onClose: () => void;
+  onSave: (
+    ruleId: number,
+    payload: {
+      stageLabel: string;
+      minOverdueDays: number;
+      maxOverdueDays: number | null;
+      channel: string;
+      lateFeePct: number;
+      autoPaymentLink: boolean;
+      escalateAction: string;
+      isEnabled: boolean;
+    }
+  ) => Promise<void>;
+}> = ({ rule, saving, onClose, onSave }) => {
+  const [stageLabel, setStageLabel] = useState('');
+  const [minOverdueDays, setMinOverdueDays] = useState(1);
+  const [maxOverdueDays, setMaxOverdueDays] = useState<string>('');
+  const [channel, setChannel] = useState('Email');
+  const [lateFeePct, setLateFeePct] = useState(0);
+  const [autoPaymentLink, setAutoPaymentLink] = useState(true);
+  const [escalateAction, setEscalateAction] = useState('');
+  const [isEnabled, setIsEnabled] = useState(true);
+
+  useEffect(() => {
+    if (!rule) return;
+    setStageLabel(rule.stageLabel);
+    setMinOverdueDays(rule.minOverdueDays);
+    setMaxOverdueDays(rule.maxOverdueDays === null ? '' : String(rule.maxOverdueDays));
+    setChannel(rule.channel);
+    setLateFeePct(rule.lateFeePct);
+    setAutoPaymentLink(rule.autoPaymentLink);
+    setEscalateAction(rule.escalateAction);
+    setIsEnabled(rule.isEnabled);
+  }, [rule]);
+
+  if (!rule) return null;
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await onSave(rule.id, {
+      stageLabel,
+      minOverdueDays: Number(minOverdueDays),
+      maxOverdueDays: maxOverdueDays.trim() === '' ? null : Number(maxOverdueDays),
+      channel,
+      lateFeePct: Number(lateFeePct),
+      autoPaymentLink,
+      escalateAction,
+      isEnabled,
+    });
+  };
+
+  return (
+    <BackdropModal onClose={onClose}>
+      <div className="modal" style={{ width: 'min(620px, 96vw)' }}>
+        <div className="modal-head">
+          <h3>Chỉnh sửa Nhịp nhắc nợ · {rule.ruleCode} (GĐ {rule.stageNo})</h3>
+          <button type="button" className="btn gray xs" onClick={onClose}>Đóng</button>
+        </div>
+        <form onSubmit={handleSubmit}>
+          <div className="modal-body">
+            <div className="form-grid">
+              <div className="field full">
+                <label>Tên giai đoạn hiển thị *</label>
+                <input
+                  className="input"
+                  required
+                  value={stageLabel}
+                  onChange={(e) => setStageLabel(e.target.value)}
+                />
+              </div>
+              <div className="field">
+                <label>Quá hạn từ (ngày) *</label>
+                <input
+                  type="number"
+                  min={0}
+                  className="input"
+                  required
+                  value={minOverdueDays}
+                  onChange={(e) => setMinOverdueDays(Number(e.target.value))}
+                />
+              </div>
+              <div className="field">
+                <label>Đến tối đa (ngày — bỏ trống nếu không giới hạn)</label>
+                <input
+                  type="number"
+                  min={0}
+                  className="input"
+                  value={maxOverdueDays}
+                  onChange={(e) => setMaxOverdueDays(e.target.value)}
+                  placeholder="Không giới hạn (+)"
+                />
+              </div>
+              <div className="field">
+                <label>Kênh gửi thông báo</label>
+                <select className="select" value={channel} onChange={(e) => setChannel(e.target.value)}>
+                  <option value="Email">Email</option>
+                  <option value="Zalo">Zalo ZNS</option>
+                  <option value="Sms">SMS Brandname</option>
+                  <option value="Webhook">Webhook / Pháp chế</option>
+                </select>
+              </div>
+              <div className="field">
+                <label>Phí trễ hạn (%)</label>
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  step={0.1}
+                  className="input"
+                  value={lateFeePct}
+                  onChange={(e) => setLateFeePct(Number(e.target.value))}
+                />
+              </div>
+              <div className="field full">
+                <label>Hành động leo thang / Mô tả</label>
+                <input
+                  className="input"
+                  value={escalateAction}
+                  onChange={(e) => setEscalateAction(e.target.value)}
+                />
+              </div>
+              <div className="field">
+                <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', margin: 0 }}>
+                  <input
+                    type="checkbox"
+                    checked={autoPaymentLink}
+                    onChange={(e) => setAutoPaymentLink(e.target.checked)}
+                  />
+                  <span>Tự sinh VietQR / PayLink</span>
+                </label>
+              </div>
+              <div className="field">
+                <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', margin: 0 }}>
+                  <input
+                    type="checkbox"
+                    checked={isEnabled}
+                    onChange={(e) => setIsEnabled(e.target.checked)}
+                  />
+                  <span>Kích hoạt tầng nhắc nợ này</span>
+                </label>
+              </div>
+            </div>
+          </div>
+          <div className="modal-foot">
+            <button type="button" className="btn gray sm" onClick={onClose}>Hủy</button>
+            <button type="submit" className="btn sm" disabled={saving}>
+              {saving ? 'Đang lưu...' : 'Lưu nhịp nhắc nợ'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </BackdropModal>
+  );
+};
+
+export const DunningSchedulesPage: React.FC<{
+  rules?: DunningRule[];
+  onFlash?: (text: string, ok?: boolean) => void;
+  onUpdated?: () => Promise<void> | void;
+}> = ({ rules: externalRules, onFlash, onUpdated }) => {
+  const [localRules, setLocalRules] = useState<DunningRule[]>([]);
+  const [togglingId, setTogglingId] = useState<number | null>(null);
+  const [editingRule, setEditingRule] = useState<DunningRule | null>(null);
+  const [savingEdit, setSavingEdit] = useState(false);
+
+  const loadOwnRules = useCallback(async () => {
+    try {
+      const res = await apiFetch<{ items?: DunningRule[] }>('/api/v1/dunning/schedules');
+      setLocalRules(res.items || []);
+    } catch (e: unknown) {
+      onFlash?.((e as Error)?.message || 'Không thể tải lịch trình nhắc nợ.', false);
+    }
+  }, [onFlash]);
+
+  useEffect(() => {
+    if (!externalRules) {
+      loadOwnRules();
+    }
+  }, [externalRules, loadOwnRules]);
+
+  const rules = externalRules ?? localRules;
+
+  const handleToggle = async (rule: DunningRule) => {
+    setTogglingId(rule.id);
+    try {
+      const res = await apiFetch<{ item?: DunningRule; message?: string }>(
+        `/api/v1/dunning/schedules/${rule.id}/toggle`,
+        { method: 'PUT' }
+      );
+      if (res.item && !externalRules) {
+        setLocalRules((prev) => prev.map((r) => (r.id === rule.id ? res.item! : r)));
+      }
+      await onUpdated?.();
+      onFlash?.(res.message || `Đã cập nhật trạng thái ${rule.ruleCode}.`, true);
+    } catch (e: unknown) {
+      onFlash?.((e as Error)?.message || 'Không thể bật/tắt quy tắc nhắc nợ.', false);
+    } finally {
+      setTogglingId(null);
+    }
+  };
+
+  const handleSaveCadence = async (
+    ruleId: number,
+    payload: {
+      stageLabel: string;
+      minOverdueDays: number;
+      maxOverdueDays: number | null;
+      channel: string;
+      lateFeePct: number;
+      autoPaymentLink: boolean;
+      escalateAction: string;
+      isEnabled: boolean;
+    }
+  ) => {
+    setSavingEdit(true);
+    try {
+      const res = await apiFetch<{ item?: DunningRule; message?: string }>(
+        `/api/v1/dunning/schedules/${ruleId}`,
+        { method: 'PUT', body: JSON.stringify(payload) }
+      );
+      if (res.item && !externalRules) {
+        setLocalRules((prev) => prev.map((r) => (r.id === ruleId ? res.item! : r)));
+      }
+      setEditingRule(null);
+      await onUpdated?.();
+      onFlash?.(res.message || 'Đã cập nhật cấu hình nhịp nhắc nợ.', true);
+    } catch (e: unknown) {
+      onFlash?.((e as Error)?.message || 'Cập nhật nhịp nhắc nợ thất bại.', false);
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
+  return (
+    <div className="card">
+      <div className="card-header">
+        <div>
+          <h3 className="card-title">Lịch trình Nhắc nợ Tự động 4 Giai đoạn (Multi-Stage Dunning Schedules)</h3>
+          <div className="muted">Chỉnh sửa nhịp ngày quá hạn, kênh gửi, mức phí trễ và bật/tắt từng tầng nhắc hạn</div>
+        </div>
+        <span className="badge primary">
+          Đang kích hoạt {rules.filter((r) => r.isEnabled).length}/{rules.length} giai đoạn
+        </span>
+      </div>
+
+      <div className="grid-4" style={{ marginBottom: 0 }}>
+        {rules.map((rule) => (
+          <div
+            key={rule.id}
+            className="card"
+            style={{
+              marginBottom: 0,
+              background: rule.isEnabled ? '#ffffff' : '#f8fafc',
+              borderColor: rule.isEnabled ? 'var(--brand-border)' : 'var(--border)',
+              opacity: rule.isEnabled ? 1 : 0.78,
+              display: 'flex',
+              flexDirection: 'column',
+              justifyContent: 'space-between',
+              gap: 10,
+            }}
+          >
+            <div>
+              <div className="row" style={{ justifyContent: 'space-between', marginBottom: 6 }}>
+                <span className={`badge ${stageTone(rule.stageNo)}`}>Giai đoạn {rule.stageNo}</span>
+                <span className="txn-code">{rule.ruleCode}</span>
+              </div>
+              <div style={{ fontWeight: 700, fontSize: 13.5, marginBottom: 6 }}>{rule.stageLabel}</div>
+              <div className="row" style={{ gap: 6, marginBottom: 8 }}>
+                <span className="badge">
+                  T+{rule.minOverdueDays}
+                  {rule.maxOverdueDays !== null ? `..${rule.maxOverdueDays}` : '+'} ngày
+                </span>
+                <span className="badge primary">{rule.channel}</span>
+                <span className="badge warn">Phí {rule.lateFeePct}%</span>
+                {rule.autoPaymentLink && <span className="badge ok">Auto PayLink</span>}
+              </div>
+              <div className="muted" style={{ fontSize: 12 }}>{rule.escalateAction}</div>
+            </div>
+
+            <div className="row" style={{ justifyContent: 'space-between', paddingTop: 8, borderTop: '1px solid #f1f5f9', gap: 6 }}>
+              <span className={`badge ${rule.isEnabled ? 'ok' : ''}`}>
+                {rule.isEnabled ? 'Đang bật' : 'Đã tắt'}
+              </span>
+              <div className="row" style={{ gap: 6 }}>
+                <button
+                  type="button"
+                  className="btn xs ghost"
+                  onClick={() => setEditingRule(rule)}
+                >
+                  Sửa nhịp
+                </button>
+                <button
+                  type="button"
+                  className={`btn xs ${rule.isEnabled ? 'gray' : 'ok'}`}
+                  disabled={togglingId === rule.id}
+                  onClick={() => handleToggle(rule)}
+                >
+                  {togglingId === rule.id ? 'Đang lưu...' : rule.isEnabled ? 'Tắt' : 'Bật'}
+                </button>
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <DunningCadenceEditor
+        rule={editingRule}
+        saving={savingEdit}
+        onClose={() => setEditingRule(null)}
+        onSave={handleSaveCadence}
+      />
+    </div>
+  );
+};
+
+export const PauseDunningToggle: React.FC<{
+  invoiceIdOrRef: string | number;
+  invoiceRef: string;
+  isPaused: boolean;
+  pauseReason?: string;
+  onChanged?: () => Promise<void> | void;
+  onFlash?: (text: string, ok?: boolean) => void;
+}> = ({ invoiceIdOrRef, invoiceRef, isPaused, pauseReason, onChanged, onFlash }) => {
+  const [busy, setBusy] = useState(false);
+  const [modalOpen, setModalOpen] = useState(false);
+  const [reason, setReason] = useState(pauseReason || 'Khách hàng cam kết thanh toán gia hạn 3 ngày');
+
+  const submitToggle = async (nextPaused: boolean, note?: string) => {
+    setBusy(true);
+    try {
+      const res = await apiFetch<{ message?: string }>(
+        `/api/v1/invoices/${encodeURIComponent(String(invoiceIdOrRef))}/dunning/pause`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ paused: nextPaused, reason: note }),
+        }
+      );
+      onFlash?.(res.message || 'Đã cập nhật trạng thái tạm dừng nhắc nợ.', true);
+      setModalOpen(false);
+      await onChanged?.();
+    } catch (e: unknown) {
+      onFlash?.((e as Error)?.message || 'Không thể cập nhật tạm dừng nhắc nợ.', false);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (isPaused) {
+    return (
+      <button
+        type="button"
+        className="btn xs ok"
+        disabled={busy}
+        title={pauseReason || 'Mở lại nhắc nợ tự động'}
+        onClick={() => submitToggle(false)}
+      >
+        {busy ? 'Đang mở...' : 'Mở nhắc nợ'}
+      </button>
+    );
+  }
+
+  return (
+    <>
+      <button
+        type="button"
+        className="btn xs gray"
+        disabled={busy}
+        onClick={() => setModalOpen(true)}
+      >
+        Tạm dừng
+      </button>
+
+      {modalOpen && (
+        <BackdropModal onClose={() => setModalOpen(false)}>
+          <div className="modal" style={{ width: 'min(460px, 95vw)' }}>
+            <div className="modal-head">
+              <h3>Tạm dừng Nhắc nợ · {invoiceRef}</h3>
+              <button type="button" className="btn gray xs" onClick={() => setModalOpen(false)}>Đóng</button>
+            </div>
+            <div className="modal-body">
+              <div className="muted" style={{ marginBottom: 8 }}>
+                Khi tạm dừng, hệ thống sẽ bỏ qua hóa đơn này trong các đợt quét Dunning tự động.
+              </div>
+              <div className="field">
+                <label>Lý do tạm dừng nhắc nợ</label>
+                <input
+                  className="input"
+                  value={reason}
+                  onChange={(e) => setReason(e.target.value)}
+                  placeholder="VD: Đang đối soát chứng từ chuyển khoản với ngân hàng..."
+                />
+              </div>
+            </div>
+            <div className="modal-foot">
+              <button type="button" className="btn gray sm" onClick={() => setModalOpen(false)}>Hủy</button>
+              <button
+                type="button"
+                className="btn danger sm"
+                disabled={busy}
+                onClick={() => submitToggle(true, reason)}
+              >
+                {busy ? 'Đang xử lý...' : 'Xác nhận Tạm dừng'}
+              </button>
+            </div>
+          </div>
+        </BackdropModal>
+      )}
+    </>
+  );
+};
+
+export const ChaseHistoryDrawer: React.FC<{
+  invoiceRef: string | null;
+  onClose: () => void;
+  onChanged?: () => Promise<void> | void;
+  onFlash?: (text: string, ok?: boolean) => void;
+}> = ({ invoiceRef, onClose, onChanged, onFlash }) => {
+  const [data, setData] = useState<ChaseHistoryResponse | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  const loadHistory = useCallback(async () => {
+    if (!invoiceRef) return;
+    setLoading(true);
+    try {
+      const res = await apiFetch<ChaseHistoryResponse>(
+        `/api/v1/dunning/invoices/${encodeURIComponent(invoiceRef)}/history`
+      );
+      setData(res);
+    } catch (e: unknown) {
+      onFlash?.((e as Error)?.message || 'Không thể tải lịch sử truy thu hóa đơn.', false);
+    } finally {
+      setLoading(false);
+    }
+  }, [invoiceRef, onFlash]);
+
+  useEffect(() => {
+    if (invoiceRef) loadHistory();
+  }, [invoiceRef, loadHistory]);
+
+  if (!invoiceRef) return null;
+
+  return (
+    <BackdropModal variant="drawer" onClose={onClose}>
+      <aside className="drawer">
+        <div className="drawer-head">
+          <div>
+            <div style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', color: 'var(--brand)' }}>
+              Hồ sơ Truy thu Công nợ (Chase History)
+            </div>
+            <h2>{invoiceRef}</h2>
+          </div>
+          <button type="button" className="btn gray xs" onClick={onClose}>Đóng</button>
+        </div>
+
+        <div className="drawer-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          {loading ? (
+            <div className="muted" style={{ padding: 20, textAlign: 'center' }}>Đang tải lịch sử truy thu...</div>
+          ) : data ? (
+            <>
+              <div className="card" style={{ marginBottom: 0, background: 'var(--surface-subtle)' }}>
+                <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
+                  <div>
+                    <div className="muted">Giá trị gốc</div>
+                    <strong style={{ fontSize: 17 }}>{fmtMoney(data.principalAmount)}</strong>
+                  </div>
+                  <div className="row">
+                    <span className={`badge ${data.isPaused ? 'warn' : 'ok'}`}>
+                      {data.isPaused ? 'Đang tạm dừng nhắc' : 'Đang theo dõi nhắc tự động'}
+                    </span>
+                    <PauseDunningToggle
+                      invoiceIdOrRef={data.paymentIntentId ?? data.invoiceRef}
+                      invoiceRef={data.invoiceRef}
+                      isPaused={data.isPaused}
+                      pauseReason={data.pauseReason}
+                      onFlash={onFlash}
+                      onChanged={async () => {
+                        await loadHistory();
+                        await onChanged?.();
+                      }}
+                    />
+                  </div>
+                </div>
+                {data.isPaused && data.pauseReason && (
+                  <div className="flash warn" style={{ marginBottom: 0, fontSize: 12 }}>
+                    <span>Lý do tạm dừng: {data.pauseReason} ({data.pausedBy || '—'})</span>
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <h4 style={{ margin: '0 0 8px', fontSize: 13.5 }}>Lịch sử Gửi nhắc &amp; PayLink ({data.logs.length})</h4>
+                {data.logs.length === 0 ? (
+                  <div className="muted">Chưa có lượt nhắc nợ nào được phát hành cho hóa đơn này.</div>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    {data.logs.map((l) => {
+                      const b = logStatusBadge(l.status);
+                      return (
+                        <div key={l.id} className="card" style={{ marginBottom: 0, padding: 12 }}>
+                          <div className="row" style={{ justifyContent: 'space-between', marginBottom: 4 }}>
+                            <span className={`badge ${stageTone(l.stageNo)}`}>GĐ {l.stageNo} · {l.ruleCode}</span>
+                            <span className={b.cls}>{b.label}</span>
+                          </div>
+                          <div style={{ fontSize: 12.5, marginBottom: 4 }}>{l.note}</div>
+                          <div className="row" style={{ justifyContent: 'space-between', fontSize: 11.5 }} >
+                            <span className="muted">
+                              Kênh: <strong>{l.channel}</strong> · T+{l.daysOverdue} · Phí trễ: {fmtMoney(l.lateFeeAmount)}
+                            </span>
+                            <span className="muted">{fmtDate(l.executedAtUtc)}</span>
+                          </div>
+                          {l.paymentLinkUrl && (
+                            <div style={{ marginTop: 6 }}>
+                              <Link to={l.paymentLinkUrl} className="link-code">Mở VietQR PayLink →</Link>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {data.audits.length > 0 && (
+                <div>
+                  <h4 style={{ margin: '0 0 8px', fontSize: 13.5 }}>Nhật ký Kiểm toán (Audit Trail)</h4>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    {data.audits.map((a) => (
+                      <div key={a.id} style={{ padding: '8px 10px', borderRadius: 8, background: '#f8fafc', border: '1px solid var(--border)', fontSize: 12 }}>
+                        <div className="row" style={{ justifyContent: 'space-between' }}>
+                          <strong>{a.action}</strong>
+                          <span className="muted">{fmtDate(a.createdAt)}</span>
+                        </div>
+                        <div className="muted">{a.detail} · bởi {a.userEmail}</div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </>
+          ) : null}
+        </div>
+
+        <div className="drawer-foot">
+          <button type="button" className="btn gray sm" onClick={onClose}>Đóng</button>
+        </div>
+      </aside>
+    </BackdropModal>
+  );
+};
 
 export const DunningCenterPage: React.FC<DunningCenterPageProps> = ({
   onFlash,
@@ -153,16 +730,16 @@ export const DunningCenterPage: React.FC<DunningCenterPageProps> = ({
 
   const [loadingLogs, setLoadingLogs] = useState(false);
   const [loadingTop, setLoadingTop] = useState(false);
-  const [togglingId, setTogglingId] = useState<number | null>(null);
   const [runningMode, setRunningMode] = useState<'' | 'dry' | 'live'>('');
   const [actingLogId, setActingLogId] = useState<number | null>(null);
   const [lastSweep, setLastSweep] = useState<SweepResponse | null>(null);
+  const [chaseInvoiceRef, setChaseInvoiceRef] = useState<string | null>(null);
 
   const loadRulesAndCandidates = useCallback(async () => {
     setLoadingTop(true);
     try {
       const [rulesRes, candRes] = await Promise.all([
-        apiFetch<{ items?: DunningRule[] }>('/api/v1/dunning/rules'),
+        apiFetch<{ items?: DunningRule[] }>('/api/v1/dunning/schedules'),
         apiFetch<{ items?: DunningCandidate[]; summary?: CandidatesSummary }>('/api/v1/dunning/candidates'),
       ]);
       setRules(rulesRes.items || []);
@@ -209,32 +786,12 @@ export const DunningCenterPage: React.FC<DunningCenterPageProps> = ({
     loadLogs();
   }, [loadLogs, refreshTick]);
 
-  const handleToggleRule = async (rule: DunningRule) => {
-    setTogglingId(rule.id);
-    try {
-      const res = await apiFetch<{ item?: DunningRule; message?: string }>(
-        `/api/v1/dunning/rules/${rule.id}/toggle`,
-        { method: 'PUT' }
-      );
-      if (res.item) {
-        setRules((prev) => prev.map((r) => (r.id === rule.id ? res.item! : r)));
-      }
-      await loadRulesAndCandidates();
-      onFlash(res.message || `Đã cập nhật trạng thái ${rule.ruleCode}.`, true);
-    } catch (e: unknown) {
-      onFlash((e as Error)?.message || 'Không thể bật/tắt quy tắc nhắc nợ.', false);
-    } finally {
-      setTogglingId(null);
-    }
-  };
-
   const handleRunSweep = async (dryRun: boolean) => {
     setRunningMode(dryRun ? 'dry' : 'live');
     try {
-      const res = await apiFetch<SweepResponse>('/api/v1/dunning/run', {
-        method: 'POST',
-        body: JSON.stringify({ dryRun }),
-      });
+      const res = dryRun
+        ? await apiFetch<SweepResponse>('/api/v1/dunning/run-preview', { method: 'POST', body: JSON.stringify({}) })
+        : await apiFetch<SweepResponse>('/api/v1/dunning/run', { method: 'POST', body: JSON.stringify({ dryRun: false }) });
       setLastSweep(res);
       onFlash(res.message, true);
       if (!dryRun) {
@@ -311,7 +868,16 @@ export const DunningCenterPage: React.FC<DunningCenterPageProps> = ({
     {
       key: 'invoiceRef',
       label: 'Mã hóa đơn',
-      render: (r) => <span className="txn-code">{r.invoiceRef}</span>,
+      render: (r) => (
+        <button
+          type="button"
+          className="link-code"
+          style={{ border: 'none', background: 'transparent', padding: 0, cursor: 'pointer' }}
+          onClick={() => setChaseInvoiceRef(r.invoiceRef)}
+        >
+          {r.invoiceRef}
+        </button>
+      ),
     },
     {
       key: 'merchantName',
@@ -381,6 +947,13 @@ export const DunningCenterPage: React.FC<DunningCenterPageProps> = ({
         const busy = actingLogId === r.id;
         return (
           <div className="row" style={{ gap: 6 }}>
+            <button
+              type="button"
+              className="btn xs ghost"
+              onClick={() => setChaseInvoiceRef(r.invoiceRef)}
+            >
+              Lịch sử
+            </button>
             {r.status === 'Sent' && (
               <button
                 type="button"
@@ -438,76 +1011,19 @@ export const DunningCenterPage: React.FC<DunningCenterPageProps> = ({
         </div>
       </div>
 
-      {/* 2. 4-Stage Progressive Rule Cards */}
-      <div className="card">
-        <div className="card-header">
-          <div>
-            <h3 className="card-title">Lịch trình Nhắc nợ Tự động 4 Giai đoạn (Multi-Stage Dunning Schedules)</h3>
-            <div className="muted">Bật/tắt từng tầng nhắc hạn, mức phí trễ và tự động sinh VietQR/PayLink</div>
-          </div>
-          <span className="badge primary">
-            Đang kích hoạt {rules.filter((r) => r.isEnabled).length}/{rules.length} giai đoạn
-          </span>
-        </div>
-
-        <div className="grid-4" style={{ marginBottom: 0 }}>
-          {rules.map((rule) => (
-            <div
-              key={rule.id}
-              className="card"
-              style={{
-                marginBottom: 0,
-                background: rule.isEnabled ? '#ffffff' : '#f8fafc',
-                borderColor: rule.isEnabled ? 'var(--brand-border)' : 'var(--border)',
-                opacity: rule.isEnabled ? 1 : 0.78,
-                display: 'flex',
-                flexDirection: 'column',
-                justifyContent: 'space-between',
-                gap: 10,
-              }}
-            >
-              <div>
-                <div className="row" style={{ justifyContent: 'space-between', marginBottom: 6 }}>
-                  <span className={`badge ${stageTone(rule.stageNo)}`}>Giai đoạn {rule.stageNo}</span>
-                  <span className="txn-code">{rule.ruleCode}</span>
-                </div>
-                <div style={{ fontWeight: 700, fontSize: 13.5, marginBottom: 6 }}>{rule.stageLabel}</div>
-                <div className="row" style={{ gap: 6, marginBottom: 8 }}>
-                  <span className="badge">
-                    T+{rule.minOverdueDays}
-                    {rule.maxOverdueDays !== null ? `..${rule.maxOverdueDays}` : '+'} ngày
-                  </span>
-                  <span className="badge primary">{rule.channel}</span>
-                  <span className="badge warn">Phí {rule.lateFeePct}%</span>
-                  {rule.autoPaymentLink && <span className="badge ok">Auto PayLink</span>}
-                </div>
-                <div className="muted" style={{ fontSize: 12 }}>{rule.escalateAction}</div>
-              </div>
-
-              <div className="row" style={{ justifyContent: 'space-between', paddingTop: 8, borderTop: '1px solid #f1f5f9' }}>
-                <span className={`badge ${rule.isEnabled ? 'ok' : ''}`}>
-                  {rule.isEnabled ? 'Đang bật' : 'Đã tắt'}
-                </span>
-                <button
-                  type="button"
-                  className={`btn xs ${rule.isEnabled ? 'gray' : 'ok'}`}
-                  disabled={togglingId === rule.id}
-                  onClick={() => handleToggleRule(rule)}
-                >
-                  {togglingId === rule.id ? 'Đang lưu...' : rule.isEnabled ? 'Tắt tầng này' : 'Bật tầng này'}
-                </button>
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
+      {/* 2. 4-Stage Progressive Rule Cards with Cadence Editor */}
+      <DunningSchedulesPage
+        rules={rules}
+        onFlash={onFlash}
+        onUpdated={loadRulesAndCandidates}
+      />
 
       {/* 3. Overdue Candidates Preview & Sweep Actions */}
       <div className="card">
         <div className="card-header">
           <div>
             <h3 className="card-title">Hóa đơn / Khoản phải thu Quá hạn (Overdue Aging Candidates)</h3>
-            <div className="muted">Đối chiếu tuổi nợ hiện tại với 4 tầng quy tắc trước khi gửi nhắc hoặc áp phí</div>
+            <div className="muted">Đối chiếu tuổi nợ hiện tại, tạm dừng nhắc nợ theo thỏa thuận và xem lịch sử truy thu</div>
           </div>
           <div className="row">
             <button
@@ -516,7 +1032,7 @@ export const DunningCenterPage: React.FC<DunningCenterPageProps> = ({
               disabled={runningMode !== '' || loadingTop}
               onClick={() => handleRunSweep(true)}
             >
-              {runningMode === 'dry' ? 'Đang kiểm tra...' : 'Dry-Run Kiểm tra'}
+              {runningMode === 'dry' ? 'Đang kiểm tra...' : 'Run Preview (Dry-Run)'}
             </button>
             <button
               type="button"
@@ -530,11 +1046,11 @@ export const DunningCenterPage: React.FC<DunningCenterPageProps> = ({
         </div>
 
         {lastSweep && (
-          <div className={`flash ${lastSweep.dryRun ? 'ok' : 'ok'}`} style={{ marginBottom: 12 }}>
+          <div className="flash ok" style={{ marginBottom: 12 }}>
             <div>
-              <strong>{lastSweep.dryRun ? 'Kết quả Dry-Run:' : 'Kết quả Thực thi:'}</strong> {lastSweep.message}{' '}
+              <strong>{lastSweep.dryRun ? 'Kết quả Run Preview:' : 'Kết quả Thực thi:'}</strong> {lastSweep.message}{' '}
               <span className="muted">
-                (Đánh giá: {lastSweep.evaluatedCount} · Khớp mới: {lastSweep.matchedCount} · Bỏ qua trùng: {lastSweep.skippedCount} · Tổng phí trễ: {fmtMoney(lastSweep.totalLateFeeAmount)})
+                (Đánh giá: {lastSweep.evaluatedCount} · Khớp mới: {lastSweep.matchedCount} · Bỏ qua trùng: {lastSweep.skippedCount} · Tạm dừng: {lastSweep.pausedCount ?? 0} · Tổng phí trễ: {fmtMoney(lastSweep.totalLateFeeAmount)})
               </span>
             </div>
             <button type="button" className="btn xs gray" onClick={() => setLastSweep(null)}>
@@ -556,18 +1072,19 @@ export const DunningCenterPage: React.FC<DunningCenterPageProps> = ({
                 <th className="num">Phí trễ</th>
                 <th>PayLink / VietQR</th>
                 <th>Trạng thái xử lý</th>
+                <th>Thao tác</th>
               </tr>
             </thead>
             <tbody>
               {loadingTop ? (
                 <tr>
-                  <td colSpan={9} style={{ textAlign: 'center', padding: 24, color: '#64748b' }}>
+                  <td colSpan={10} style={{ textAlign: 'center', padding: 24, color: '#64748b' }}>
                     Đang tổng hợp tuổi nợ quá hạn...
                   </td>
                 </tr>
               ) : candidates.length === 0 ? (
                 <tr>
-                  <td colSpan={9} style={{ textAlign: 'center', padding: 24, color: '#64748b' }}>
+                  <td colSpan={10} style={{ textAlign: 'center', padding: 24, color: '#64748b' }}>
                     Không có hóa đơn quá hạn chưa tất toán.
                   </td>
                 </tr>
@@ -615,13 +1132,37 @@ export const DunningCenterPage: React.FC<DunningCenterPageProps> = ({
                       )}
                     </td>
                     <td>
-                      {!c.ruleEnabled ? (
+                      {c.isPaused ? (
+                        <div>
+                          <span className="badge warn">Đang tạm dừng</span>
+                          {c.pauseReason && <div className="muted" style={{ fontSize: 11 }}>{c.pauseReason}</div>}
+                        </div>
+                      ) : !c.ruleEnabled ? (
                         <span className="badge">Tầng đang tắt</span>
                       ) : c.alreadySentForStage ? (
                         <span className="badge ok">Đã gửi GĐ {c.matchedStageNo}</span>
                       ) : (
                         <span className="badge warn">Sẵn sàng gửi</span>
                       )}
+                    </td>
+                    <td>
+                      <div className="row" style={{ gap: 6 }}>
+                        <PauseDunningToggle
+                          invoiceIdOrRef={c.paymentIntentId}
+                          invoiceRef={c.invoiceRef}
+                          isPaused={Boolean(c.isPaused)}
+                          pauseReason={c.pauseReason}
+                          onFlash={onFlash}
+                          onChanged={loadRulesAndCandidates}
+                        />
+                        <button
+                          type="button"
+                          className="btn xs ghost"
+                          onClick={() => setChaseInvoiceRef(c.invoiceRef)}
+                        >
+                          Lịch sử
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))
@@ -685,6 +1226,18 @@ export const DunningCenterPage: React.FC<DunningCenterPageProps> = ({
           </>
         }
       />
+
+      <ChaseHistoryDrawer
+        invoiceRef={chaseInvoiceRef}
+        onClose={() => setChaseInvoiceRef(null)}
+        onFlash={onFlash}
+        onChanged={async () => {
+          await Promise.all([loadRulesAndCandidates(), loadLogs()]);
+          onChanged?.();
+        }}
+      />
     </>
   );
 };
+
+export default DunningCenterPage;

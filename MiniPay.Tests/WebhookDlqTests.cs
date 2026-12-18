@@ -110,6 +110,29 @@ public sealed class WebhookDlqTests
             Assert.Equal(HttpStatusCode.OK, batchResp.StatusCode);
             var batchBody = await batchResp.Content.ReadFromJsonAsync<JsonElement>();
             Assert.Equal(batchIds.Count, batchBody.GetProperty("replayedCount").GetInt32());
+
+            // Verify canonical /api/v1/webhooks/* inspector & test-ping routes
+            var deliveriesJson = await client.GetFromJsonAsync<JsonElement>("/api/v1/webhooks/deliveries");
+            Assert.True(deliveriesJson.GetProperty("items").GetArrayLength() >= 10);
+            Assert.True(deliveriesJson.GetProperty("endpoints").GetArrayLength() >= 1);
+
+            var firstEndpointId = deliveriesJson.GetProperty("endpoints")[0].GetProperty("id").GetString()!;
+            var pingResp = await client.PostAsJsonAsync($"/api/v1/webhooks/endpoints/{firstEndpointId}/test-ping", new { });
+            Assert.Equal(HttpStatusCode.OK, pingResp.StatusCode);
+            var pingJson = await pingResp.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal(200, pingJson.GetProperty("httpStatusCode").GetInt32());
+            Assert.StartsWith("sha256=", pingJson.GetProperty("signatureHeader").GetString());
+
+            var pingItemId = pingJson.GetProperty("item").GetProperty("id").GetString()!;
+            var v1ReplayResp = await client.PostAsJsonAsync($"/api/v1/webhooks/deliveries/{pingItemId}/replay", new { note = "Replay via /api/v1/webhooks/deliveries" });
+            Assert.Equal(HttpStatusCode.OK, v1ReplayResp.StatusCode);
+
+            var remainingDlq = (await client.GetFromJsonAsync<JsonElement>("/api/v1/webhooks/deliveries?status=DLQ_Failed")).GetProperty("items").EnumerateArray().ToList();
+            if (remainingDlq.Count > 0)
+            {
+                var v1BatchResp = await client.PostAsJsonAsync("/api/v1/webhooks/dlq/replay-batch", new { ids = remainingDlq.Select(x => x.GetProperty("id").GetString()!).ToList() });
+                Assert.Equal(HttpStatusCode.OK, v1BatchResp.StatusCode);
+            }
         }
         finally
         {

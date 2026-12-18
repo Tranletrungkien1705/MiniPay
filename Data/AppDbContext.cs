@@ -33,6 +33,12 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> opt) : DbContext
     public DbSet<ChargebackEvidence> ChargebackEvidences => Set<ChargebackEvidence>();
     public DbSet<DunningRule> DunningRules => Set<DunningRule>();
     public DbSet<DunningExecutionLog> DunningExecutionLogs => Set<DunningExecutionLog>();
+    public DbSet<DunningInvoicePause> DunningInvoicePauses => Set<DunningInvoicePause>();
+
+    public DbSet<SubscriptionPlan> SubscriptionPlans => Set<SubscriptionPlan>();
+    public DbSet<BillingSchedule> BillingSchedules => Set<BillingSchedule>();
+    public DbSet<RecurringInvoice> RecurringInvoices => Set<RecurringInvoice>();
+    public DbSet<RecurringRunHistory> RecurringRunHistories => Set<RecurringRunHistory>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -91,5 +97,13 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> opt) : DbContext
         b.Entity<DunningRule>().HasIndex(x => new { x.OrgId, x.StageNo });
         b.Entity<DunningExecutionLog>().HasIndex(x => new { x.OrgId, x.InvoiceRef, x.StageNo });
         b.Entity<DunningExecutionLog>().HasIndex(x => new { x.OrgId, x.ExecutedAtUtc });
+        b.Entity<DunningInvoicePause>().HasIndex(x => new { x.OrgId, x.InvoiceRef }).IsUnique();
+
+        b.Entity<SubscriptionPlan>().HasIndex(x => new { x.OrgId, x.PlanCode }).IsUnique();
+        b.Entity<BillingSchedule>().HasIndex(x => new { x.OrgId, x.ScheduleCode }).IsUnique();
+        b.Entity<BillingSchedule>().HasIndex(x => new { x.OrgId, x.Status, x.NextRunAtUtc });
+        b.Entity<RecurringInvoice>().HasIndex(x => new { x.OrgId, x.InvoiceCode }).IsUnique();
+        b.Entity<RecurringInvoice>().HasIndex(x => new { x.OrgId, x.BillingScheduleId });
+        b.Entity<RecurringRunHistory>().HasIndex(x => new { x.OrgId, x.ExecutedAtUtc });
     }
 }

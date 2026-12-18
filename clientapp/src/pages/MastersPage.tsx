@@ -257,11 +257,11 @@ const MASTER_SPECS: Record<MasterKey, MasterSpec> = {
       { key: 'ruleName', label: 'Tên quy tắc', render: (r) => <strong>{r.ruleName}</strong> },
       { key: 'ruleType', label: 'Loại kiểm soát', render: (r) => r.ruleType },
       { key: 'targetFlow', label: 'Luồng', render: (r) => <span className="badge info">{r.targetFlow}</span> },
-      { key: 'thresholdValue', label: 'Ngưỡng', align: 'right', render: (r) => fmtMoney(r.thresholdValue).replace(' đ', '') },
-      { key: 'windowMinutes', label: 'Cửa sổ', align: 'right', render: (r) => `${r.windowMinutes} phút` },
+      { key: 'thresholdValue', label: 'Ngưỡng', align: 'right', render: (r) => fmtMoney(r.thresholdValue ?? 0).replace(' đ', '') },
+      { key: 'windowMinutes', label: 'Cửa sổ', align: 'right', render: (r) => `${r.windowMinutes ?? 0} phút` },
       { key: 'action', label: 'Hành động', render: (r) => <span className="mono">{r.action}</span> },
       { key: 'severity', label: 'Mức độ', render: (r) => <span className={`badge ${r.severity === 'Critical' || r.severity === 'High' ? 'err' : 'warn'}`}>{r.severity}</span> },
-      { key: 'hitCount', label: 'Hits', align: 'right', render: (r) => r.hitCount },
+      { key: 'hitCount', label: 'Hits', align: 'right', render: (r) => r.hitCount ?? 0 },
     ],
     fields: [
       { name: 'ruleCode', label: 'Mã quy tắc *', required: true },
@@ -297,6 +297,8 @@ export const MastersPage: React.FC<{ masterKey: MasterKey; onFlash: (t: string, 
   const [formState, setFormState] = useState<Record<string, any>>({});
 
   useEffect(() => {
+    setItems([]);
+    setTotalCount(0);
     setPage(1);
     setQ('');
     setFilterVal('');

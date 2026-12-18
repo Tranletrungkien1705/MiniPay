@@ -48,6 +48,7 @@ export const NAV_ITEMS: NavItem[] = [
   { to: '/reconcile', label: 'Đối soát Sao kê NH', group: 'settlement', groupTitle: 'Đối soát & quyết toán', icon: '🏦' },
   { to: '/fee-audit', label: 'Kiểm tra phí ngân hàng', group: 'settlement', groupTitle: 'Đối soát & quyết toán', icon: '🔍' },
   { to: '/settlements', label: 'Sổ cái & chi trả cho đối tác', group: 'settlement', groupTitle: 'Đối soát & quyết toán', icon: '💰' },
+  { to: '/recurring-billing', label: 'Thu phí định kỳ & Thuê bao', group: 'settlement', groupTitle: 'Đối soát & quyết toán', icon: '🔄' },
   { to: '/dunning', label: 'Nhắc nợ & Quá hạn', group: 'settlement', groupTitle: 'Đối soát & quyết toán', icon: '⏰' },
   { to: '/masters/settlement-schedules', label: 'Lịch Cắt phiên Quyết toán', group: 'settlement', groupTitle: 'Đối soát & quyết toán', icon: '🗓️' },
   { to: '/masters/bank-parsers', label: 'Ngân hàng & mẫu đọc sao kê', group: 'settlement', groupTitle: 'Đối soát & quyết toán', icon: '🧾' },
@@ -73,8 +74,10 @@ const EXPORT_ROUTES = [
   '/chargebacks',
   '/reconcile',
   '/settlements',
+  '/recurring-billing',
   '/fee-audit',
   '/dunning',
+  '/webhook-dlq',
   '/bi-reports',
   '/masters/',
 ];

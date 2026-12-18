@@ -25,7 +25,20 @@ public sealed record DunningCandidateDto(
     string EscalateAction,
     bool RuleEnabled,
     bool AlreadySentForStage,
-    bool Actionable);
+    bool Actionable,
+    bool IsPaused = false,
+    string PauseReason = "",
+    DateTime? PausedAtUtc = null);
+
+public sealed record UpdateDunningScheduleDto(
+    string? StageLabel,
+    int MinOverdueDays,
+    int? MaxOverdueDays,
+    string? Channel,
+    decimal LateFeePct,
+    bool AutoPaymentLink,
+    string? EscalateAction,
+    bool IsEnabled);
 
 public sealed record DunningRunItemResult(
     string InvoiceRef,
@@ -37,7 +50,7 @@ public sealed record DunningRunItemResult(
     long LateFeeAmount,
     string Channel,
     string PaymentLinkUrl,
-    string Outcome, // Created | DryRunMatch | SkippedAlreadySent
+    string Outcome, // Created | DryRunMatch | SkippedAlreadySent | SkippedPaused
     long? LogId);
 
 public sealed class DunningService(AppDbContext db)
@@ -81,6 +94,170 @@ public sealed class DunningService(AppDbContext db)
         return rule;
     }
 
+    public async Task<(bool found, string? error, DunningRule? rule)> UpdateScheduleAsync(
+        Guid orgId, long ruleId, UpdateDunningScheduleDto dto, string actorEmail, CancellationToken ct = default)
+    {
+        var rule = await db.DunningRules.FirstOrDefaultAsync(r => r.Id == ruleId && r.OrgId == orgId, ct);
+        if (rule is null) return (false, $"Không tìm thấy lịch trình nhắc nợ #{ruleId}.", null);
+
+        if (dto.MinOverdueDays < 0)
+            return (true, "Số ngày quá hạn tối thiểu phải >= 0.", null);
+        if (dto.MaxOverdueDays.HasValue && dto.MaxOverdueDays.Value < dto.MinOverdueDays)
+            return (true, "Số ngày quá hạn tối đa phải >= tối thiểu.", null);
+        if (dto.LateFeePct < 0 || dto.LateFeePct > 100)
+            return (true, "Tỷ lệ phí trễ hạn phải trong khoảng 0%..100%.", null);
+
+        if (!string.IsNullOrWhiteSpace(dto.StageLabel))
+            rule.StageLabel = dto.StageLabel.Trim();
+        rule.MinOverdueDays = dto.MinOverdueDays;
+        rule.MaxOverdueDays = dto.MaxOverdueDays;
+        if (!string.IsNullOrWhiteSpace(dto.Channel))
+            rule.Channel = dto.Channel.Trim();
+        rule.LateFeePct = dto.LateFeePct;
+        rule.AutoPaymentLink = dto.AutoPaymentLink;
+        if (!string.IsNullOrWhiteSpace(dto.EscalateAction))
+            rule.EscalateAction = dto.EscalateAction.Trim();
+        rule.IsEnabled = dto.IsEnabled;
+
+        db.AuditLogs.Add(new AuditLog
+        {
+            OrgId = orgId,
+            UserEmail = actorEmail,
+            Role = "Treasurer",
+            Action = "UpdateDunningSchedule",
+            EntityName = nameof(DunningRule),
+            EntityId = rule.RuleCode,
+            Detail = $"Cập nhật lịch trình {rule.RuleCode}: T+{rule.MinOverdueDays}..{rule.MaxOverdueDays?.ToString() ?? "+"}, kênh {rule.Channel}, phí {rule.LateFeePct}%",
+            CreatedAt = DateTime.Now
+        });
+
+        await db.SaveChangesAsync(ct);
+        return (true, null, rule);
+    }
+
+    public async Task<(bool found, string? error, DunningInvoicePause? pauseState)> ToggleInvoicePauseAsync(
+        Guid orgId, string invoiceIdOrRef, bool? paused, string? reason, string actorEmail, CancellationToken ct = default)
+    {
+        var key = (invoiceIdOrRef ?? "").Trim();
+        if (string.IsNullOrWhiteSpace(key))
+            return (false, "Thiếu mã hóa đơn cần tạm dừng nhắc nợ.", null);
+
+        PaymentIntent? payment = null;
+        if (long.TryParse(key, out var pid))
+        {
+            payment = await db.Payments.AsNoTracking().FirstOrDefaultAsync(p => p.OrgId == orgId && p.Id == pid, ct);
+        }
+        payment ??= await db.Payments.AsNoTracking().FirstOrDefaultAsync(p => p.OrgId == orgId && p.TxnRef == key, ct);
+
+        var invoiceRef = payment?.TxnRef ?? key;
+        var existingLog = payment is null
+            ? await db.DunningExecutionLogs.AsNoTracking().FirstOrDefaultAsync(l => l.OrgId == orgId && l.InvoiceRef == invoiceRef, ct)
+            : null;
+
+        if (payment is null && existingLog is null)
+            return (false, $"Không tìm thấy hóa đơn hoặc giao dịch '{invoiceIdOrRef}'.", null);
+
+        var pauseRow = await db.DunningInvoicePauses
+            .FirstOrDefaultAsync(x => x.OrgId == orgId && x.InvoiceRef == invoiceRef, ct);
+
+        var targetPaused = paused ?? !(pauseRow?.IsPaused ?? false);
+        var now = DateTime.UtcNow;
+
+        if (pauseRow is null)
+        {
+            pauseRow = new DunningInvoicePause
+            {
+                OrgId = orgId,
+                PaymentIntentId = payment?.Id,
+                InvoiceRef = invoiceRef,
+                IsPaused = targetPaused,
+                PauseReason = targetPaused
+                    ? (string.IsNullOrWhiteSpace(reason) ? "Tạm dừng nhắc nợ theo thỏa thuận gia hạn với khách hàng" : reason.Trim())
+                    : "",
+                PausedBy = actorEmail,
+                PausedAtUtc = now,
+                ResumedAtUtc = targetPaused ? null : now
+            };
+            db.DunningInvoicePauses.Add(pauseRow);
+        }
+        else
+        {
+            pauseRow.PaymentIntentId ??= payment?.Id;
+            pauseRow.IsPaused = targetPaused;
+            if (targetPaused)
+            {
+                pauseRow.PauseReason = string.IsNullOrWhiteSpace(reason)
+                    ? "Tạm dừng nhắc nợ theo thỏa thuận gia hạn với khách hàng"
+                    : reason.Trim();
+                pauseRow.PausedBy = actorEmail;
+                pauseRow.PausedAtUtc = now;
+                pauseRow.ResumedAtUtc = null;
+            }
+            else
+            {
+                pauseRow.ResumedAtUtc = now;
+            }
+        }
+
+        db.AuditLogs.Add(new AuditLog
+        {
+            OrgId = orgId,
+            UserEmail = actorEmail,
+            Role = "Treasurer",
+            Action = targetPaused ? "PauseInvoiceDunning" : "ResumeInvoiceDunning",
+            EntityName = nameof(DunningInvoicePause),
+            EntityId = invoiceRef,
+            Detail = targetPaused
+                ? $"Tạm dừng nhắc nợ hóa đơn {invoiceRef}: {pauseRow.PauseReason}"
+                : $"Mở lại nhắc nợ tự động cho hóa đơn {invoiceRef}",
+            CreatedAt = DateTime.Now
+        });
+
+        await db.SaveChangesAsync(ct);
+        return (true, null, pauseRow);
+    }
+
+    public async Task<object> GetInvoiceChaseHistoryAsync(
+        Guid orgId, string invoiceRef, CancellationToken ct = default)
+    {
+        var key = invoiceRef.Trim();
+        var logs = await db.DunningExecutionLogs
+            .AsNoTracking()
+            .Where(l => l.OrgId == orgId && l.InvoiceRef == key)
+            .OrderByDescending(l => l.ExecutedAtUtc)
+            .ThenByDescending(l => l.Id)
+            .ToListAsync(ct);
+
+        var pause = await db.DunningInvoicePauses
+            .AsNoTracking()
+            .FirstOrDefaultAsync(p => p.OrgId == orgId && p.InvoiceRef == key, ct);
+
+        var payment = await db.Payments
+            .AsNoTracking()
+            .FirstOrDefaultAsync(p => p.OrgId == orgId && p.TxnRef == key, ct);
+
+        var audits = await db.AuditLogs
+            .AsNoTracking()
+            .Where(a => a.OrgId == orgId && a.EntityId == key)
+            .OrderByDescending(a => a.CreatedAt)
+            .Take(20)
+            .ToListAsync(ct);
+
+        return new
+        {
+            invoiceRef = key,
+            paymentIntentId = payment?.Id,
+            principalAmount = payment?.Amount ?? logs.FirstOrDefault()?.PrincipalAmount ?? 0L,
+            paymentStatus = payment?.Status.ToString() ?? (logs.Any(l => l.Status == "Settled") ? "Paid" : "Pending"),
+            isPaused = pause?.IsPaused ?? false,
+            pauseReason = pause?.PauseReason ?? "",
+            pausedAtUtc = pause?.PausedAtUtc,
+            pausedBy = pause?.PausedBy,
+            logs,
+            audits
+        };
+    }
+
     public async Task<List<DunningCandidateDto>> GetCandidatesAsync(Guid orgId, CancellationToken ct = default)
     {
         var rules = await db.DunningRules
@@ -115,6 +292,13 @@ public sealed class DunningService(AppDbContext db)
             .Select(l => $"{l.InvoiceRef.ToUpperInvariant()}::{l.StageNo}")
             .ToHashSet(StringComparer.Ordinal);
 
+        var activePauses = (await db.DunningInvoicePauses
+            .AsNoTracking()
+            .Where(x => x.OrgId == orgId && x.IsPaused)
+            .ToListAsync(ct))
+            .GroupBy(x => x.InvoiceRef, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+
         var now = DateTime.Now;
         var candidates = new List<DunningCandidateDto>();
 
@@ -135,6 +319,8 @@ public sealed class DunningService(AppDbContext db)
                 : string.Empty;
             var alreadySent = rule is not null &&
                 sentStageKeys.Contains($"{p.TxnRef.ToUpperInvariant()}::{rule.StageNo}");
+            activePauses.TryGetValue(p.TxnRef, out var pauseInfo);
+            var isPaused = pauseInfo is { IsPaused: true };
 
             candidates.Add(new DunningCandidateDto(
                 PaymentIntentId: p.Id,
@@ -157,7 +343,10 @@ public sealed class DunningService(AppDbContext db)
                 EscalateAction: rule?.EscalateAction ?? "Chưa có quy tắc phù hợp",
                 RuleEnabled: rule?.IsEnabled ?? false,
                 AlreadySentForStage: alreadySent,
-                Actionable: rule is { IsEnabled: true } && !alreadySent));
+                Actionable: rule is { IsEnabled: true } && !alreadySent && !isPaused,
+                IsPaused: isPaused,
+                PauseReason: pauseInfo?.PauseReason ?? "",
+                PausedAtUtc: pauseInfo?.PausedAtUtc));
         }
 
         return candidates
@@ -174,9 +363,28 @@ public sealed class DunningService(AppDbContext db)
         var results = new List<DunningRunItemResult>();
         var createdLogs = new List<DunningExecutionLog>();
         var skippedCount = 0;
+        var pausedCount = 0;
 
         foreach (var c in evaluated)
         {
+            if (c.IsPaused)
+            {
+                pausedCount++;
+                results.Add(new DunningRunItemResult(
+                    c.InvoiceRef,
+                    c.MerchantName,
+                    c.MatchedStageNo!.Value,
+                    c.MatchedRuleCode!,
+                    c.DaysOverdue,
+                    c.PrincipalAmount,
+                    c.LateFeeAmount,
+                    c.Channel,
+                    c.PaymentLinkUrl,
+                    "SkippedPaused",
+                    null));
+                continue;
+            }
+
             if (c.AlreadySentForStage)
             {
                 skippedCount++;
@@ -281,6 +489,7 @@ public sealed class DunningService(AppDbContext db)
             matchedCount,
             createdCount = createdLogs.Count,
             skippedCount,
+            pausedCount,
             totalPrincipalAmount = totalPrincipal,
             totalLateFeeAmount = totalLateFee,
             items = results,

@@ -35,3 +35,17 @@ public sealed class DunningExecutionLog
     public string Note { get; set; } = "";
     public DateTime ExecutedAtUtc { get; set; } = DateTime.UtcNow;
 }
+
+/// <summary>Trạng thái tạm dừng nhắc nợ (Pause Dunning) cho từng hóa đơn / giao dịch quá hạn.</summary>
+public sealed class DunningInvoicePause
+{
+    public long Id { get; set; }
+    public Guid OrgId { get; set; }
+    public long? PaymentIntentId { get; set; }
+    public string InvoiceRef { get; set; } = "";
+    public bool IsPaused { get; set; } = true;
+    public string PauseReason { get; set; } = "";
+    public string PausedBy { get; set; } = "";
+    public DateTime PausedAtUtc { get; set; } = DateTime.UtcNow;
+    public DateTime? ResumedAtUtc { get; set; }
+}
