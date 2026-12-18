@@ -537,6 +537,8 @@ public static class EnterpriseFlowEndpoints
         {
             var cb = await db.ChargebackCases.FirstOrDefaultAsync(x => x.Id == id && x.OrgId == tc.OrgId);
             if (cb is null) return Results.NotFound(new { error = "Không tìm thấy hồ sơ tranh chấp." });
+            if (cb.Status is ChargebackStatus.Won or ChargebackStatus.Lost)
+                return Results.BadRequest(new { error = $"Hồ sơ tranh chấp đã ở trạng thái kết thúc ({cb.Status}), không thể nộp thêm chứng từ." });
             cb.EvidenceSummary = string.IsNullOrWhiteSpace(dto.EvidenceSummary) ? cb.EvidenceSummary : dto.EvidenceSummary.Trim();
             cb.Status = ChargebackStatus.SubmittedToIssuer;
             cb.SubmittedAt = DateTime.Now;
@@ -549,8 +551,11 @@ public static class EnterpriseFlowEndpoints
         {
             var cb = await db.ChargebackCases.FirstOrDefaultAsync(x => x.Id == id && x.OrgId == tc.OrgId);
             if (cb is null) return Results.NotFound(new { error = "Không tìm thấy hồ sơ tranh chấp." });
+            if (cb.Status is ChargebackStatus.Won or ChargebackStatus.Lost)
+                return Results.BadRequest(new { error = $"Hồ sơ tranh chấp đã được xử lý ({cb.Status}), không thể ghi nhận lại." });
             var p = await db.Payments.FirstOrDefaultAsync(x => x.Id == cb.PaymentIntentId && x.OrgId == tc.OrgId);
 
+            await using var tx = db.Database.IsRelational() ? await db.Database.BeginTransactionAsync() : null;
             var won = dto.Won;
             cb.Status = won ? ChargebackStatus.Won : ChargebackStatus.Lost;
             cb.ResolvedAt = DateTime.Now;
@@ -569,6 +574,7 @@ public static class EnterpriseFlowEndpoints
             }
             await WriteAuditAsync(db, tc.OrgId, user, won ? "ChargebackWon" : "ChargebackLost", "ChargebackCase", cb.CaseCode, cb.ResolutionNote);
             await db.SaveChangesAsync();
+            if (tx is not null) await tx.CommitAsync();
             return Results.Ok(new { cb.Id, cb.CaseCode, status = cb.Status.ToString(), msg = cb.ResolutionNote });
         });
 

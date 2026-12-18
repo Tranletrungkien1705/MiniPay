@@ -20,6 +20,7 @@ interface FieldSpec {
   type?: 'text' | 'number' | 'select' | 'checkbox';
   options?: string[];
   required?: boolean;
+  nullable?: boolean;
   defaultValue?: any;
 }
 
@@ -126,6 +127,8 @@ const MASTER_SPECS: Record<MasterKey, MasterSpec> = {
       { name: 'partnerOrTmnCode', label: 'Partner / TmnCode *', required: true },
       { name: 'accessKey', label: 'Access Key', defaultValue: 'ACCESS-KEY' },
       { name: 'endpointUrl', label: 'Endpoint URL', defaultValue: 'https://sandbox.vnpayment.vn' },
+      { name: 'returnUrl', label: 'Return URL', defaultValue: '' },
+      { name: 'ipnUrl', label: 'IPN / Webhook URL', defaultValue: '' },
       { name: 'paymentTimeoutMinutes', label: 'Timeout (phút)', type: 'number', defaultValue: 15 },
       { name: 'maxSingleTxAmount', label: 'Trần 1 GD (VND)', type: 'number', defaultValue: 499999999 },
       { name: 'routingPriority', label: 'Thứ tự ưu tiên', type: 'number', defaultValue: 1 },
@@ -159,7 +162,9 @@ const MASTER_SPECS: Record<MasterKey, MasterSpec> = {
       { name: 'mdrPercent', label: 'Tỷ lệ MDR (%)', type: 'number', defaultValue: 1.1 },
       { name: 'fixedFeeVnd', label: 'Phí cố định (VND)', type: 'number', defaultValue: 1100 },
       { name: 'minFeeVnd', label: 'Sàn tối thiểu (VND)', type: 'number', defaultValue: 1100 },
+      { name: 'maxFeeVnd', label: 'Trần phí tối đa (VND)', type: 'number', nullable: true, defaultValue: '' },
       { name: 'costRatePercent', label: 'Giá vốn (%)', type: 'number', defaultValue: 0.65 },
+      { name: 'costFixedVnd', label: 'Giá vốn cố định (VND)', type: 'number', defaultValue: 500 },
       { name: 'vatPercent', label: 'VAT (%)', type: 'number', defaultValue: 10 },
       { name: 'feeBearer', label: 'Bên chịu phí', type: 'select', options: ['Merchant', 'EndUser'], defaultValue: 'Merchant' },
       { name: 'refundFeePolicy', label: 'Chính sách hoàn phí', type: 'select', options: ['KeepFee', 'ReturnFullFee', 'ReturnPartial'], defaultValue: 'KeepFee' },
@@ -190,6 +195,7 @@ const MASTER_SPECS: Record<MasterKey, MasterSpec> = {
       { name: 'skipWeekends', label: 'Bỏ qua T7 / CN', type: 'checkbox', defaultValue: true },
       { name: 'skipVnHolidays', label: 'Bỏ qua Lễ Tết VN', type: 'checkbox', defaultValue: true },
       { name: 'autoGenerateSettlement', label: 'Tự động tạo lô', type: 'checkbox', defaultValue: true },
+      { name: 'autoTriggerPayout', label: 'Tự động chi hộ (Auto Payout)', type: 'checkbox', defaultValue: false },
       { name: 'isActive', label: 'Đang hoạt động', type: 'checkbox', defaultValue: true },
     ],
   },
@@ -346,7 +352,9 @@ export const MastersPage: React.FC<{ masterKey: MasterKey; onFlash: (t: string, 
       const payload: Record<string, any> = {};
       for (const f of spec.fields) {
         let v = formState[f.name];
-        if (f.type === 'number') v = Number(v || 0);
+        if (f.type === 'number') {
+          v = f.nullable && (v === '' || v === null || v === undefined) ? null : Number(v || 0);
+        }
         if (f.type === 'checkbox') v = Boolean(v);
         payload[f.name] = v;
       }

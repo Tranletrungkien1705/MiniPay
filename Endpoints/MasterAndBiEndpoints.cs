@@ -224,15 +224,24 @@ public static class MasterAndBiEndpoints
             db.PaymentChannelConfigs.Add(item); await db.SaveChangesAsync();
             return Results.Ok(item);
         });
-        g.MapPut("/masters/channels/{id:long}", async (long id, PaymentChannelConfig dto, AppDbContext db) =>
+        g.MapPut("/masters/channels/{id:long}", async (long id, PaymentChannelConfigUpdateDto dto, AppDbContext db) =>
         {
             var e = await db.PaymentChannelConfigs.FirstOrDefaultAsync(x => x.Id == id);
             if (e is null) return Results.NotFound();
-            e.ChannelCode = dto.ChannelCode; e.DisplayName = dto.DisplayName; e.MethodType = dto.MethodType;
-            e.Environment = dto.Environment; e.PartnerOrTmnCode = dto.PartnerOrTmnCode; e.AccessKey = dto.AccessKey;
-            e.EndpointUrl = dto.EndpointUrl; e.ReturnUrl = dto.ReturnUrl; e.IpnUrl = dto.IpnUrl;
-            e.PaymentTimeoutMinutes = dto.PaymentTimeoutMinutes; e.MaxSingleTxAmount = dto.MaxSingleTxAmount;
-            e.RoutingPriority = dto.RoutingPriority; e.IsMaintenance = dto.IsMaintenance; e.IsActive = dto.IsActive;
+            if (dto.ChannelCode is not null) e.ChannelCode = dto.ChannelCode;
+            if (dto.DisplayName is not null) e.DisplayName = dto.DisplayName;
+            if (dto.MethodType is not null) e.MethodType = dto.MethodType;
+            if (dto.Environment is not null) e.Environment = dto.Environment;
+            if (dto.PartnerOrTmnCode is not null) e.PartnerOrTmnCode = dto.PartnerOrTmnCode;
+            if (dto.AccessKey is not null) e.AccessKey = dto.AccessKey;
+            if (dto.EndpointUrl is not null) e.EndpointUrl = dto.EndpointUrl;
+            if (dto.ReturnUrl is not null) e.ReturnUrl = dto.ReturnUrl;
+            if (dto.IpnUrl is not null) e.IpnUrl = dto.IpnUrl;
+            if (dto.PaymentTimeoutMinutes.HasValue) e.PaymentTimeoutMinutes = dto.PaymentTimeoutMinutes.Value;
+            if (dto.MaxSingleTxAmount.HasValue) e.MaxSingleTxAmount = dto.MaxSingleTxAmount.Value;
+            if (dto.RoutingPriority.HasValue) e.RoutingPriority = dto.RoutingPriority.Value;
+            if (dto.IsMaintenance.HasValue) e.IsMaintenance = dto.IsMaintenance.Value;
+            if (dto.IsActive.HasValue) e.IsActive = dto.IsActive.Value;
             await db.SaveChangesAsync(); return Results.Ok(e);
         });
         g.MapDelete("/masters/channels/{id:long}", async (long id, AppDbContext db) =>
@@ -281,14 +290,24 @@ public static class MasterAndBiEndpoints
             db.FeeSchedules.Add(item); await db.SaveChangesAsync();
             return Results.Ok(item);
         });
-        g.MapPut("/masters/fee-schedules/{id:long}", async (long id, FeeSchedule dto, AppDbContext db) =>
+        g.MapPut("/masters/fee-schedules/{id:long}", async (long id, FeeScheduleUpdateDto dto, AppDbContext db) =>
         {
             var e = await db.FeeSchedules.FirstOrDefaultAsync(x => x.Id == id);
             if (e is null) return Results.NotFound();
-            e.FeeName = dto.FeeName; e.ChannelCode = dto.ChannelCode; e.TxType = dto.TxType; e.CalcMode = dto.CalcMode;
-            e.MdrPercent = dto.MdrPercent; e.FixedFeeVnd = dto.FixedFeeVnd; e.MinFeeVnd = dto.MinFeeVnd; e.MaxFeeVnd = dto.MaxFeeVnd;
-            e.CostRatePercent = dto.CostRatePercent; e.CostFixedVnd = dto.CostFixedVnd; e.VatPercent = dto.VatPercent;
-            e.FeeBearer = dto.FeeBearer; e.RefundFeePolicy = dto.RefundFeePolicy; e.IsActive = dto.IsActive;
+            if (dto.FeeName is not null) e.FeeName = dto.FeeName;
+            if (dto.ChannelCode is not null) e.ChannelCode = dto.ChannelCode;
+            if (dto.TxType is not null) e.TxType = dto.TxType;
+            if (dto.CalcMode is not null) e.CalcMode = dto.CalcMode;
+            if (dto.MdrPercent.HasValue) e.MdrPercent = dto.MdrPercent.Value;
+            if (dto.FixedFeeVnd.HasValue) e.FixedFeeVnd = dto.FixedFeeVnd.Value;
+            if (dto.MinFeeVnd.HasValue) e.MinFeeVnd = dto.MinFeeVnd.Value;
+            if (dto.MaxFeeVnd.HasValue) e.MaxFeeVnd = dto.MaxFeeVnd.Value;
+            if (dto.CostRatePercent.HasValue) e.CostRatePercent = dto.CostRatePercent.Value;
+            if (dto.CostFixedVnd.HasValue) e.CostFixedVnd = dto.CostFixedVnd.Value;
+            if (dto.VatPercent.HasValue) e.VatPercent = dto.VatPercent.Value;
+            if (dto.FeeBearer is not null) e.FeeBearer = dto.FeeBearer;
+            if (dto.RefundFeePolicy is not null) e.RefundFeePolicy = dto.RefundFeePolicy;
+            if (dto.IsActive.HasValue) e.IsActive = dto.IsActive.Value;
             await db.SaveChangesAsync(); return Results.Ok(e);
         });
         g.MapDelete("/masters/fee-schedules/{id:long}", async (long id, AppDbContext db) =>
@@ -332,15 +351,21 @@ public static class MasterAndBiEndpoints
             if (string.IsNullOrWhiteSpace(item.ScheduleCode)) item.ScheduleCode = $"STL-{Random.Shared.Next(100, 999)}";
             db.SettlementSchedules.Add(item); await db.SaveChangesAsync(); return Results.Ok(item);
         });
-        g.MapPut("/masters/settlement-schedules/{id:long}", async (long id, SettlementSchedule dto, AppDbContext db) =>
+        g.MapPut("/masters/settlement-schedules/{id:long}", async (long id, SettlementScheduleUpdateDto dto, AppDbContext db) =>
         {
             var e = await db.SettlementSchedules.FirstOrDefaultAsync(x => x.Id == id);
             if (e is null) return Results.NotFound();
-            e.ScheduleName = dto.ScheduleName; e.Frequency = dto.Frequency; e.SettlementLagDays = dto.SettlementLagDays;
-            e.CutOffTime = dto.CutOffTime; e.PayoutExecutionTime = dto.PayoutExecutionTime;
-            e.SkipWeekends = dto.SkipWeekends; e.SkipVnHolidays = dto.SkipVnHolidays;
-            e.MinPayoutThresholdVnd = dto.MinPayoutThresholdVnd; e.AutoGenerateSettlement = dto.AutoGenerateSettlement;
-            e.AutoTriggerPayout = dto.AutoTriggerPayout; e.IsActive = dto.IsActive;
+            if (dto.ScheduleName is not null) e.ScheduleName = dto.ScheduleName;
+            if (dto.Frequency is not null) e.Frequency = dto.Frequency;
+            if (dto.SettlementLagDays.HasValue) e.SettlementLagDays = dto.SettlementLagDays.Value;
+            if (dto.CutOffTime is not null) e.CutOffTime = dto.CutOffTime;
+            if (dto.PayoutExecutionTime is not null) e.PayoutExecutionTime = dto.PayoutExecutionTime;
+            if (dto.SkipWeekends.HasValue) e.SkipWeekends = dto.SkipWeekends.Value;
+            if (dto.SkipVnHolidays.HasValue) e.SkipVnHolidays = dto.SkipVnHolidays.Value;
+            if (dto.MinPayoutThresholdVnd.HasValue) e.MinPayoutThresholdVnd = dto.MinPayoutThresholdVnd.Value;
+            if (dto.AutoGenerateSettlement.HasValue) e.AutoGenerateSettlement = dto.AutoGenerateSettlement.Value;
+            if (dto.AutoTriggerPayout.HasValue) e.AutoTriggerPayout = dto.AutoTriggerPayout.Value;
+            if (dto.IsActive.HasValue) e.IsActive = dto.IsActive.Value;
             await db.SaveChangesAsync(); return Results.Ok(e);
         });
         g.MapDelete("/masters/settlement-schedules/{id:long}", async (long id, AppDbContext db) =>
@@ -695,6 +720,25 @@ public static class MasterAndBiEndpoints
         string? KybStatus, string? RiskTier, long? SettlementScheduleId,
         decimal RollingReservePercent, int ReserveHoldDays,
         long DailyPayInLimit, long DailyPayoutLimit, string? WebhookUrl);
+
+    public sealed record PaymentChannelConfigUpdateDto(
+        string? ChannelCode, string? DisplayName, string? MethodType, string? Environment,
+        string? PartnerOrTmnCode, string? AccessKey, string? EndpointUrl,
+        string? ReturnUrl, string? IpnUrl,
+        int? PaymentTimeoutMinutes, long? MaxSingleTxAmount, int? RoutingPriority,
+        bool? IsMaintenance, bool? IsActive);
+
+    public sealed record FeeScheduleUpdateDto(
+        string? FeeName, string? ChannelCode, string? TxType, string? CalcMode,
+        decimal? MdrPercent, long? FixedFeeVnd, long? MinFeeVnd, long? MaxFeeVnd,
+        decimal? CostRatePercent, long? CostFixedVnd, decimal? VatPercent,
+        string? FeeBearer, string? RefundFeePolicy, bool? IsActive);
+
+    public sealed record SettlementScheduleUpdateDto(
+        string? ScheduleName, string? Frequency, int? SettlementLagDays,
+        string? CutOffTime, string? PayoutExecutionTime,
+        bool? SkipWeekends, bool? SkipVnHolidays, long? MinPayoutThresholdVnd,
+        bool? AutoGenerateSettlement, bool? AutoTriggerPayout, bool? IsActive);
 
     public sealed record ChannelBiRow(string Label, int TotalCount, int SuccessCount, int FailedCount, double SuccessRate, long GrossVolume, long FeeTotal, long NetVolume);
     public sealed record DailyBiPoint(string Day, long Gross, long Net, int Count);

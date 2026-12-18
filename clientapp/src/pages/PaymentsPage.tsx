@@ -26,16 +26,52 @@ export const PaymentsPage: React.FC<PaymentsPageProps> = ({
   const [totalPages, setTotalPages] = useState(1);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(15);
-  const [q, setQ] = useState('');
+  const [q, setQ] = useState(searchParams.get('vietqr') || '');
   const [status, setStatus] = useState(searchParams.get('status') || '');
   const [provider, setProvider] = useState('');
   const [loading, setLoading] = useState(false);
+  const [payLinkModal, setPayLinkModal] = useState<{
+    payment: any;
+    amount: number;
+    stage: string;
+  } | null>(null);
+
+  const vietqrParam = searchParams.get('vietqr') || '';
+  const amountParam = searchParams.get('amount') || '';
+  const stageParam = searchParams.get('stage') || '';
 
   useEffect(() => {
     const s = searchParams.get('status') || '';
+    const vq = searchParams.get('vietqr') || '';
     setStatus(s);
+    if (vq) setQ(vq);
     setPage(1);
   }, [searchParams]);
+
+  useEffect(() => {
+    if (!vietqrParam) {
+      setPayLinkModal(null);
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await apiFetch<any>(`/api/v1/payments?q=${encodeURIComponent(vietqrParam)}&page=1&pageSize=15`);
+        if (cancelled) return;
+        const list: any[] = res.items || [];
+        const match = list.find((x) => x.txnRef?.toLowerCase() === vietqrParam.toLowerCase()) || list[0];
+        if (match) {
+          const payable = Number(amountParam) > 0 ? Number(amountParam) : match.amount;
+          setPayLinkModal({ payment: match, amount: payable, stage: stageParam });
+        } else {
+          onFlash(`Không tìm thấy giao dịch ${vietqrParam} từ VietQR PayLink.`, false);
+        }
+      } catch (e: any) {
+        if (!cancelled) onFlash(e.message, false);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [vietqrParam, amountParam, stageParam]);
 
   const [createOpen, setCreateOpen] = useState(false);
   const [newAmount, setNewAmount] = useState('2500000');
@@ -225,6 +261,23 @@ export const PaymentsPage: React.FC<PaymentsPageProps> = ({
               <option value="bank_transfer">Chuyển khoản B2B</option>
               <option value="cod_settlement">Đối soát COD</option>
             </select>
+            {vietqrParam && (
+              <button
+                type="button"
+                className="btn ghost sm"
+                onClick={() => {
+                  const next = new URLSearchParams(searchParams);
+                  next.delete('vietqr');
+                  next.delete('amount');
+                  next.delete('stage');
+                  setSearchParams(next);
+                  setQ('');
+                  setPayLinkModal(null);
+                }}
+              >
+                PayLink: {vietqrParam} ✕
+              </button>
+            )}
           </>
         }
         actions={
@@ -312,6 +365,58 @@ export const PaymentsPage: React.FC<PaymentsPageProps> = ({
                 </button>
               </div>
             </form>
+          </div>
+        </BackdropModal>
+      )}
+      {payLinkModal && (
+        <BackdropModal onClose={() => setPayLinkModal(null)}>
+          <div className="modal">
+            <div className="modal-head">
+              <h3>
+                VietQR PayLink — {payLinkModal.payment.txnRef}
+                {payLinkModal.stage ? ` (Nhắc nợ GĐ ${payLinkModal.stage})` : ''}
+              </h3>
+              <button type="button" className="btn gray xs" onClick={() => setPayLinkModal(null)}>Đóng</button>
+            </div>
+            <div className="modal-body">
+              <div style={{ marginBottom: 10, fontSize: 13 }}>
+                <div><strong>Nội dung:</strong> {payLinkModal.payment.orderInfo || payLinkModal.payment.orderId}</div>
+                <div className="muted">
+                  Số tiền cần thanh toán: <strong>{fmtMoney(payLinkModal.amount)}</strong>
+                  {payLinkModal.amount !== payLinkModal.payment.amount && (
+                    <> (Gốc {fmtMoney(payLinkModal.payment.amount)} + phí trễ hạn)</>
+                  )}
+                </div>
+              </div>
+              {payLinkModal.payment.vietQrPayload ? (
+                <VietQrCard
+                  payload={payLinkModal.payment.vietQrPayload}
+                  txnRef={payLinkModal.payment.txnRef}
+                  amount={payLinkModal.amount}
+                  bankCode={payLinkModal.payment.bankCode}
+                  mdrFee={payLinkModal.payment.platformFeeAmount}
+                  vatFee={payLinkModal.payment.vatOnFeeAmount}
+                  netAmount={payLinkModal.payment.netAmount}
+                  onCopy={() => onFlash('Đã sao chép chuỗi VietQR EMVCo CRC16.', true)}
+                />
+              ) : (
+                <div className="muted">Giao dịch này chưa có chuỗi VietQR EMVCo. Nhấn "Mở trang Chi tiết GD" để xem đầy đủ thông tin.</div>
+              )}
+            </div>
+            <div className="modal-foot">
+              <button
+                type="button"
+                className="btn ghost sm"
+                onClick={() => {
+                  const id = payLinkModal.payment.id;
+                  setPayLinkModal(null);
+                  navigate(`/payments/${id}`);
+                }}
+              >
+                Mở trang Chi tiết GD →
+              </button>
+              <button type="button" className="btn gray sm" onClick={() => setPayLinkModal(null)}>Đóng</button>
+            </div>
           </div>
         </BackdropModal>
       )}
