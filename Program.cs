@@ -311,6 +311,41 @@ app.MapPost("/api/pay/momo/ipn", async (MomoIpn dto, MomoService momo, AppDbCont
     return Results.Json(new { RspCode = "00", Message = "Confirm Success" });
 }).AllowAnonymous();
 
+app.MapGet("/api/pay/momo/return", (MomoService momo, HttpContext ctx) =>
+{
+    var q = ctx.Request.Query;
+    var hasResultCode = int.TryParse(q["resultCode"].ToString(), out var resultCode);
+    var dto = new MomoIpn
+    {
+        partnerCode = q["partnerCode"].ToString(),
+        orderId = q["orderId"].ToString(),
+        requestId = q["requestId"].ToString(),
+        amount = long.TryParse(q["amount"].ToString(), out var amt) ? amt : 0,
+        orderInfo = q["orderInfo"].ToString(),
+        orderType = q["orderType"].ToString(),
+        transId = long.TryParse(q["transId"].ToString(), out var tid) ? tid : 0,
+        resultCode = hasResultCode ? resultCode : -1,
+        message = q["message"].ToString(),
+        payType = q["payType"].ToString(),
+        responseTime = long.TryParse(q["responseTime"].ToString(), out var rt) ? rt : 0,
+        extraData = q["extraData"].ToString(),
+        signature = q["signature"].ToString()
+    };
+    var ok = !string.IsNullOrWhiteSpace(dto.signature) && momo.ValidateIpn(dto);
+    var success = ok && hasResultCode && resultCode == 0;
+    return Results.Ok(new
+    {
+        verified = ok,
+        orderId = dto.orderId,
+        requestId = dto.requestId,
+        transId = dto.transId,
+        amount = dto.amount,
+        resultCode = dto.resultCode,
+        success,
+        message = !ok ? "Sai chữ ký" : success ? "Thanh toán thành công" : (string.IsNullOrWhiteSpace(dto.message) ? "Thanh toán thất bại/hủy" : dto.message)
+    });
+}).AllowAnonymous();
+
 // Đăng ký merchant mới → ApiKey (ĐÃ KHÓA AUTH!)
 app.MapPost("/api/orgs/register", async (RegisterOrgDto dto, AppDbContext db) =>
 {
@@ -651,12 +686,19 @@ app.MapGet("/api/v1/export/payments/{id:long}/receipt.pdf", async (long id, AppD
         $"minipay-bien-lai-{id}.pdf");
 }).RequireAuthorization();
 
+static string FormatExportCell(System.Text.Json.JsonElement cell) => cell.ValueKind switch
+{
+    System.Text.Json.JsonValueKind.Null or System.Text.Json.JsonValueKind.Undefined => "",
+    System.Text.Json.JsonValueKind.String => cell.GetString() ?? "",
+    _ => cell.ToString()
+};
+
 app.MapPost("/api/v1/export/table.xlsx", (CustomTableExportRequest req, ExportService exp) =>
 {
     var title = string.IsNullOrWhiteSpace(req.Title) ? "Báo cáo MiniPay" : req.Title!.Trim();
     var slug = string.IsNullOrWhiteSpace(req.FileName) ? "minipay-bao-cao" : req.FileName!.Trim();
     var cols = (req.Columns ?? []).ToArray();
-    var rows = (req.Rows ?? []).Select(r => r.Select(c => c ?? "").ToList()).ToList();
+    var rows = (req.Rows ?? []).Select(r => (r ?? []).Select(FormatExportCell).ToList()).ToList();
     var bytes = exp.BuildCustomTableExcel(title, cols, rows);
     return Results.File(bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"{slug}.xlsx");
 }).RequireAuthorization();
@@ -666,7 +708,7 @@ app.MapPost("/api/v1/export/table.pdf", (CustomTableExportRequest req, ExportSer
     var title = string.IsNullOrWhiteSpace(req.Title) ? "Báo cáo MiniPay" : req.Title!.Trim();
     var slug = string.IsNullOrWhiteSpace(req.FileName) ? "minipay-bao-cao" : req.FileName!.Trim();
     var cols = (req.Columns ?? []).ToArray();
-    var rows = (req.Rows ?? []).Select(r => r.Select(c => c ?? "").ToList()).ToList();
+    var rows = (req.Rows ?? []).Select(r => (r ?? []).Select(FormatExportCell).ToList()).ToList();
     var bytes = exp.BuildCustomTablePdf(title, cols, rows);
     return Results.File(bytes, "application/pdf", $"{slug}.pdf");
 }).RequireAuthorization();

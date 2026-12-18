@@ -526,7 +526,7 @@ public static class MasterAndBiEndpoints
         {
             var orgId = tc.OrgId;
             var merchantsCount = await db.Orgs.CountAsync(o => o.IsActive);
-            var activeChannelsCount = await db.PaymentChannelConfigs.CountAsync(c => c.OrgId == orgId && c.IsActive);
+            var activeChannelsCount = await db.PaymentChannelConfigs.CountAsync(c => (c.OrgId == orgId || c.OrgId == null) && c.IsActive);
             var payments = await db.Payments.AsNoTracking().Where(p => p.OrgId == orgId).ToListAsync();
             var pendingPayments = payments.Count(p => p.Status is PayStatus.Initiated or PayStatus.Pending or PayStatus.Authorized);
             var paidPayments = payments.Count(p => p.Status == PayStatus.Paid);

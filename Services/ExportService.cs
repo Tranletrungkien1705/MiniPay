@@ -753,4 +753,4 @@ public sealed class ExportService
     }
 }
 
-public sealed record CustomTableExportRequest(string? Title, string? FileName, List<string>? Columns, List<List<string?>>? Rows);
+public sealed record CustomTableExportRequest(string? Title, string? FileName, List<string>? Columns, List<List<System.Text.Json.JsonElement>>? Rows);

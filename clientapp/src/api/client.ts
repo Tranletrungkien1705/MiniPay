@@ -141,11 +141,12 @@ export async function exportCurrentTable(
   if (tok) headers['Authorization'] = `Bearer ${tok}`;
 
   const slug = slugifyVietnamese(fileNameBase || title);
+  const normalizedRows = (rows || []).map((r) => (r || []).map((c) => (c == null ? '' : String(c))));
   const res = await fetch(`/api/v1/export/table.${kind}`, {
     method: 'POST',
     credentials: 'include',
     headers,
-    body: JSON.stringify({ title, fileName: slug, columns, rows }),
+    body: JSON.stringify({ title, fileName: slug, columns, rows: normalizedRows }),
   });
   if (!res.ok) {
     let msg = `Không thể xuất tệp (HTTP ${res.status})`;
