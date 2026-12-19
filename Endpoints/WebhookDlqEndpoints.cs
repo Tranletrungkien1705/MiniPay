@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using MiniPay.Data;
+using MiniPay.Services;
 using Npgsql;
 using VinaCore.Core.Security;
 
@@ -26,6 +27,7 @@ public static class WebhookDlqEndpoints
 
         group.MapGet("", async (
             IConfiguration cfg,
+            ITenantContext tc,
             string? q,
             string? status,
             string? eventType,
@@ -37,7 +39,8 @@ public static class WebhookDlqEndpoints
             await using var conn = OpenConnection(connStr, isPg);
             await conn.OpenAsync(ct);
 
-            var all = await QueryAllAsync(conn, ct);
+            var orgId = tc.OrgId.ToString("D");
+            var all = await QueryAllAsync(conn, orgId, ct);
             var filtered = FilterDeliveries(all, q, status, eventType);
 
             var delivered = all.Count(x => x.Status == "Delivered");
@@ -61,7 +64,8 @@ public static class WebhookDlqEndpoints
                     successRatePct = successRate
                 },
                 eventTypes = all.Select(x => x.EventType).Distinct().OrderBy(x => x).ToArray(),
-                defaultSecret = ResolveSigningSecret()
+                signingSecretHint = SecretHint,
+                defaultSecret = string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("WEBHOOK_HMAC_SECRET")) ? ResolveSigningSecret() : SecretHint
             });
         });
 
@@ -97,6 +101,7 @@ public static class WebhookDlqEndpoints
             string id,
             ReplayWebhookRequest? req,
             IConfiguration cfg,
+            ITenantContext tc,
             HttpContext http,
             CancellationToken ct) =>
         {
@@ -106,7 +111,8 @@ public static class WebhookDlqEndpoints
             await using var conn = OpenConnection(connStr, isPg);
             await conn.OpenAsync(ct);
 
-            var existing = await GetByIdAsync(conn, id, ct);
+            var orgId = tc.OrgId.ToString("D");
+            var existing = await GetByIdAsync(conn, id, orgId, ct);
             if (existing is null)
                 return Results.NotFound(new { error = $"Không tìm thấy bản ghi webhook '{id}'." });
 
@@ -115,7 +121,7 @@ public static class WebhookDlqEndpoints
             var note = string.IsNullOrWhiteSpace(req?.Note) ? "Phát lại thủ công từ Sổ Webhook & DLQ" : req!.Note!.Trim();
 
             var (updated, beforeSnap, afterSnap) = ApplyReplayState(existing, secret, actor, note);
-            await UpdateDeliveryAsync(conn, null, updated, ct);
+            await UpdateDeliveryAsync(conn, null, updated, orgId, ct);
 
             return Results.Ok(new
             {
@@ -129,10 +135,11 @@ public static class WebhookDlqEndpoints
         group.MapPost("/batch-replay", async (
             BatchReplayWebhookRequest req,
             IConfiguration cfg,
+            ITenantContext tc,
             HttpContext http,
             CancellationToken ct) =>
         {
-            return await ExecuteBatchReplayAsync(req, cfg, http, ct);
+            return await ExecuteBatchReplayAsync(req, cfg, tc, http, ct);
         });
 
         // ===== Canonical Webhook DLQ & Replay Inspector Routes (/api/v1/webhooks/*) =====
@@ -142,6 +149,7 @@ public static class WebhookDlqEndpoints
 
         v1.MapGet("/deliveries", async (
             IConfiguration cfg,
+            ITenantContext tc,
             string? q,
             string? status,
             string? eventType,
@@ -153,7 +161,8 @@ public static class WebhookDlqEndpoints
             await using var conn = OpenConnection(connStr, isPg);
             await conn.OpenAsync(ct);
 
-            var all = await QueryAllAsync(conn, ct);
+            var orgId = tc.OrgId.ToString("D");
+            var all = await QueryAllAsync(conn, orgId, ct);
             var filtered = FilterDeliveries(all, q, status, eventType);
 
             var delivered = all.Count(x => x.Status == "Delivered");
@@ -178,13 +187,15 @@ public static class WebhookDlqEndpoints
                 },
                 eventTypes = all.Select(x => x.EventType).Distinct().OrderBy(x => x).ToArray(),
                 endpoints = BuildEndpointSummaries(all),
-                defaultSecret = ResolveSigningSecret()
+                signingSecretHint = SecretHint,
+                defaultSecret = string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("WEBHOOK_HMAC_SECRET")) ? ResolveSigningSecret() : SecretHint
             });
         });
 
         v1.MapGet("/deliveries/{id}", async (
             string id,
             IConfiguration cfg,
+            ITenantContext tc,
             CancellationToken ct) =>
         {
             var (connStr, isPg) = ResolveConnection(cfg);
@@ -193,7 +204,8 @@ public static class WebhookDlqEndpoints
             await using var conn = OpenConnection(connStr, isPg);
             await conn.OpenAsync(ct);
 
-            var existing = await GetByIdAsync(conn, id, ct);
+            var orgId = tc.OrgId.ToString("D");
+            var existing = await GetByIdAsync(conn, id, orgId, ct);
             if (existing is null)
                 return Results.NotFound(new { error = $"Không tìm thấy bản ghi webhook '{id}'." });
 
@@ -208,6 +220,7 @@ public static class WebhookDlqEndpoints
             string id,
             ReplayWebhookRequest? req,
             IConfiguration cfg,
+            ITenantContext tc,
             HttpContext http,
             CancellationToken ct) =>
         {
@@ -217,7 +230,8 @@ public static class WebhookDlqEndpoints
             await using var conn = OpenConnection(connStr, isPg);
             await conn.OpenAsync(ct);
 
-            var existing = await GetByIdAsync(conn, id, ct);
+            var orgId = tc.OrgId.ToString("D");
+            var existing = await GetByIdAsync(conn, id, orgId, ct);
             if (existing is null)
                 return Results.NotFound(new { error = $"Không tìm thấy bản ghi webhook '{id}'." });
 
@@ -226,7 +240,7 @@ public static class WebhookDlqEndpoints
             var note = string.IsNullOrWhiteSpace(req?.Note) ? "Phát lại thủ công từ Webhook DLQ Inspector" : req!.Note!.Trim();
 
             var (updated, beforeSnap, afterSnap) = ApplyReplayState(existing, secret, actor, note);
-            await UpdateDeliveryAsync(conn, null, updated, ct);
+            await UpdateDeliveryAsync(conn, null, updated, orgId, ct);
 
             return Results.Ok(new
             {
@@ -240,10 +254,11 @@ public static class WebhookDlqEndpoints
         v1.MapPost("/dlq/replay-batch", async (
             BatchReplayWebhookRequest req,
             IConfiguration cfg,
+            ITenantContext tc,
             HttpContext http,
             CancellationToken ct) =>
         {
-            return await ExecuteBatchReplayAsync(req, cfg, http, ct);
+            return await ExecuteBatchReplayAsync(req, cfg, tc, http, ct);
         });
 
         v1.MapPost("/verify-hmac", (VerifyHmacRequest req) =>
@@ -274,7 +289,7 @@ public static class WebhookDlqEndpoints
             });
         });
 
-        v1.MapGet("/endpoints", async (IConfiguration cfg, CancellationToken ct) =>
+        v1.MapGet("/endpoints", async (IConfiguration cfg, ITenantContext tc, CancellationToken ct) =>
         {
             var (connStr, isPg) = ResolveConnection(cfg);
             await EnsureTableAndSeedAsync(connStr, isPg, ct);
@@ -282,7 +297,8 @@ public static class WebhookDlqEndpoints
             await using var conn = OpenConnection(connStr, isPg);
             await conn.OpenAsync(ct);
 
-            var all = await QueryAllAsync(conn, ct);
+            var orgId = tc.OrgId.ToString("D");
+            var all = await QueryAllAsync(conn, orgId, ct);
             var list = BuildEndpointSummaries(all);
             return Results.Ok(new { items = list, totalCount = list.Count });
         });
@@ -291,6 +307,7 @@ public static class WebhookDlqEndpoints
             string id,
             TestPingWebhookRequest? req,
             IConfiguration cfg,
+            ITenantContext tc,
             HttpContext http,
             CancellationToken ct) =>
         {
@@ -300,7 +317,8 @@ public static class WebhookDlqEndpoints
             await using var conn = OpenConnection(connStr, isPg);
             await conn.OpenAsync(ct);
 
-            var all = await QueryAllAsync(conn, ct);
+            var orgId = tc.OrgId.ToString("D");
+            var all = await QueryAllAsync(conn, orgId, ct);
             var endpointsList = BuildEndpointSummaries(all);
             var matchedEp = endpointsList.FirstOrDefault(e =>
                 e.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
@@ -362,6 +380,7 @@ public static class WebhookDlqEndpoints
             var record = new WebhookDeliveryRecord(
                 Id: pingId,
                 AppCode: AppCode,
+                OrgId: orgId,
                 DeliveryCode: deliveryCode,
                 EventType: eventType,
                 TargetUrl: targetUrl,
@@ -403,6 +422,7 @@ public static class WebhookDlqEndpoints
     private static async Task<IResult> ExecuteBatchReplayAsync(
         BatchReplayWebhookRequest req,
         IConfiguration cfg,
+        ITenantContext tc,
         HttpContext http,
         CancellationToken ct)
     {
@@ -412,10 +432,11 @@ public static class WebhookDlqEndpoints
         await using var conn = OpenConnection(connStr, isPg);
         await conn.OpenAsync(ct);
 
+        var orgId = tc.OrgId.ToString("D");
         var ids = (req.Ids ?? []).Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x.Trim()).Distinct().ToList();
         if (ids.Count == 0 && req.ReplayAllDlq == true)
         {
-            var all = await QueryAllAsync(conn, ct);
+            var all = await QueryAllAsync(conn, orgId, ct);
             ids = all.Where(x => x.Status == "DLQ_Failed").Select(x => x.Id).ToList();
         }
         if (ids.Count == 0)
@@ -432,7 +453,7 @@ public static class WebhookDlqEndpoints
 
         foreach (var id in ids)
         {
-            var existing = await GetByIdAsync(conn, id, ct, tx);
+            var existing = await GetByIdAsync(conn, id, orgId, ct, tx);
             if (existing is null)
             {
                 skipped.Add(id);
@@ -440,7 +461,7 @@ public static class WebhookDlqEndpoints
             }
 
             var (updated, _, _) = ApplyReplayState(existing, secret, actor, note);
-            await UpdateDeliveryAsync(conn, tx, updated, ct);
+            await UpdateDeliveryAsync(conn, tx, updated, orgId, ct);
             replayed.Add(updated);
         }
 
@@ -535,6 +556,7 @@ public static class WebhookDlqEndpoints
                 CREATE TABLE IF NOT EXISTS VinaWebhookDeliveries (
                     Id TEXT PRIMARY KEY,
                     AppCode TEXT NOT NULL,
+                    OrgId TEXT NOT NULL DEFAULT '',
                     DeliveryCode TEXT NOT NULL,
                     EventType TEXT NOT NULL,
                     TargetUrl TEXT NOT NULL,
@@ -560,6 +582,46 @@ public static class WebhookDlqEndpoints
                 await cmd.ExecuteNonQueryAsync(ct);
             }
 
+            // Ensure OrgId column exists on pre-existing databases
+            if (isPg)
+            {
+                await using var alterCmd = conn.CreateCommand();
+                alterCmd.CommandText = "ALTER TABLE VinaWebhookDeliveries ADD COLUMN IF NOT EXISTS OrgId TEXT NOT NULL DEFAULT ''";
+                await alterCmd.ExecuteNonQueryAsync(ct);
+            }
+            else
+            {
+                var hasOrgId = false;
+                await using (var pragmaCmd = conn.CreateCommand())
+                {
+                    pragmaCmd.CommandText = "PRAGMA table_info(VinaWebhookDeliveries)";
+                    await using var rdr = await pragmaCmd.ExecuteReaderAsync(ct);
+                    while (await rdr.ReadAsync(ct))
+                    {
+                        if (string.Equals(rdr.GetString(1), "OrgId", StringComparison.OrdinalIgnoreCase))
+                        {
+                            hasOrgId = true;
+                            break;
+                        }
+                    }
+                }
+                if (!hasOrgId)
+                {
+                    await using var alterCmd = conn.CreateCommand();
+                    alterCmd.CommandText = "ALTER TABLE VinaWebhookDeliveries ADD COLUMN OrgId TEXT NOT NULL DEFAULT ''";
+                    await alterCmd.ExecuteNonQueryAsync(ct);
+                }
+            }
+
+            var defaultOrgId = TenantContext.DefaultOrgId.ToString("D");
+            await using (var backfillCmd = conn.CreateCommand())
+            {
+                backfillCmd.CommandText = "UPDATE VinaWebhookDeliveries SET OrgId = @orgId WHERE AppCode = @app AND (OrgId IS NULL OR OrgId = '')";
+                AddParam(backfillCmd, "@orgId", defaultOrgId);
+                AddParam(backfillCmd, "@app", AppCode);
+                await backfillCmd.ExecuteNonQueryAsync(ct);
+            }
+
             long count;
             await using (var countCmd = conn.CreateCommand())
             {
@@ -571,7 +633,7 @@ public static class WebhookDlqEndpoints
             if (count == 0)
             {
                 var secret = ResolveSigningSecret();
-                var seeds = BuildSeedRecords(secret);
+                var seeds = BuildSeedRecords(secret, defaultOrgId);
                 await using var tx = await conn.BeginTransactionAsync(ct);
                 foreach (var row in seeds)
                 {
@@ -588,7 +650,7 @@ public static class WebhookDlqEndpoints
         }
     }
 
-    private static List<WebhookDeliveryRecord> BuildSeedRecords(string secret)
+    private static List<WebhookDeliveryRecord> BuildSeedRecords(string secret, string orgId)
     {
         var now = DateTime.UtcNow;
         var specs = new (string Id, string Code, string EventType, string TargetUrl, string Status, int HttpCode, int Latency, int Retries, string ReqJson, string RespJson, string Err, int MinsAgo)[]
@@ -655,6 +717,7 @@ public static class WebhookDlqEndpoints
             result.Add(new WebhookDeliveryRecord(
                 Id: s.Id,
                 AppCode: AppCode,
+                OrgId: orgId,
                 DeliveryCode: s.Code,
                 EventType: s.EventType,
                 TargetUrl: s.TargetUrl,
@@ -778,38 +841,40 @@ public static class WebhookDlqEndpoints
         return query.OrderByDescending(x => x.LastAttemptAtUtc, StringComparer.Ordinal).ToList();
     }
 
-    private static async Task<List<WebhookDeliveryRecord>> QueryAllAsync(DbConnection conn, CancellationToken ct)
+    private static async Task<List<WebhookDeliveryRecord>> QueryAllAsync(DbConnection conn, string orgId, CancellationToken ct)
     {
         var list = new List<WebhookDeliveryRecord>();
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = """
-            SELECT Id, AppCode, DeliveryCode, EventType, TargetUrl, Status, HttpStatusCode, LatencyMs,
+            SELECT Id, AppCode, OrgId, DeliveryCode, EventType, TargetUrl, Status, HttpStatusCode, LatencyMs,
                    RetryCount, MaxRetries, SigningSecretHint, SignatureHeader, RequestPayloadJson,
                    ResponsePayloadJson, AttemptHistoryJson, LastError, CreatedAtUtc, LastAttemptAtUtc, ReplayedAtUtc
             FROM VinaWebhookDeliveries
-            WHERE AppCode = @app
+            WHERE AppCode = @app AND OrgId = @orgId
             ORDER BY LastAttemptAtUtc DESC
             """;
         AddParam(cmd, "@app", AppCode);
+        AddParam(cmd, "@orgId", orgId);
         await using var reader = await cmd.ExecuteReaderAsync(ct);
         while (await reader.ReadAsync(ct))
             list.Add(ReadRecord(reader));
         return list;
     }
 
-    private static async Task<WebhookDeliveryRecord?> GetByIdAsync(DbConnection conn, string id, CancellationToken ct, DbTransaction? tx = null)
+    private static async Task<WebhookDeliveryRecord?> GetByIdAsync(DbConnection conn, string id, string orgId, CancellationToken ct, DbTransaction? tx = null)
     {
         await using var cmd = conn.CreateCommand();
         cmd.Transaction = tx;
         cmd.CommandText = """
-            SELECT Id, AppCode, DeliveryCode, EventType, TargetUrl, Status, HttpStatusCode, LatencyMs,
+            SELECT Id, AppCode, OrgId, DeliveryCode, EventType, TargetUrl, Status, HttpStatusCode, LatencyMs,
                    RetryCount, MaxRetries, SigningSecretHint, SignatureHeader, RequestPayloadJson,
                    ResponsePayloadJson, AttemptHistoryJson, LastError, CreatedAtUtc, LastAttemptAtUtc, ReplayedAtUtc
             FROM VinaWebhookDeliveries
-            WHERE Id = @id AND AppCode = @app
+            WHERE Id = @id AND AppCode = @app AND OrgId = @orgId
             """;
         AddParam(cmd, "@id", id);
         AddParam(cmd, "@app", AppCode);
+        AddParam(cmd, "@orgId", orgId);
         await using var reader = await cmd.ExecuteReaderAsync(ct);
         return await reader.ReadAsync(ct) ? ReadRecord(reader) : null;
     }
@@ -820,11 +885,11 @@ public static class WebhookDlqEndpoints
         cmd.Transaction = tx;
         cmd.CommandText = """
             INSERT INTO VinaWebhookDeliveries
-            (Id, AppCode, DeliveryCode, EventType, TargetUrl, Status, HttpStatusCode, LatencyMs,
+            (Id, AppCode, OrgId, DeliveryCode, EventType, TargetUrl, Status, HttpStatusCode, LatencyMs,
              RetryCount, MaxRetries, SigningSecretHint, SignatureHeader, RequestPayloadJson,
              ResponsePayloadJson, AttemptHistoryJson, LastError, CreatedAtUtc, LastAttemptAtUtc, ReplayedAtUtc)
             VALUES
-            (@Id, @AppCode, @DeliveryCode, @EventType, @TargetUrl, @Status, @HttpStatusCode, @LatencyMs,
+            (@Id, @AppCode, @OrgId, @DeliveryCode, @EventType, @TargetUrl, @Status, @HttpStatusCode, @LatencyMs,
              @RetryCount, @MaxRetries, @SigningSecretHint, @SignatureHeader, @RequestPayloadJson,
              @ResponsePayloadJson, @AttemptHistoryJson, @LastError, @CreatedAtUtc, @LastAttemptAtUtc, @ReplayedAtUtc)
             """;
@@ -832,7 +897,7 @@ public static class WebhookDlqEndpoints
         await cmd.ExecuteNonQueryAsync(ct);
     }
 
-    private static async Task UpdateDeliveryAsync(DbConnection conn, DbTransaction? tx, WebhookDeliveryRecord r, CancellationToken ct)
+    private static async Task UpdateDeliveryAsync(DbConnection conn, DbTransaction? tx, WebhookDeliveryRecord r, string orgId, CancellationToken ct)
     {
         await using var cmd = conn.CreateCommand();
         cmd.Transaction = tx;
@@ -848,7 +913,7 @@ public static class WebhookDlqEndpoints
                 LastError = @LastError,
                 LastAttemptAtUtc = @LastAttemptAtUtc,
                 ReplayedAtUtc = @ReplayedAtUtc
-            WHERE Id = @Id AND AppCode = @AppCode
+            WHERE Id = @Id AND AppCode = @AppCode AND OrgId = @OrgId
             """;
         AddParam(cmd, "@Status", r.Status);
         AddParam(cmd, "@HttpStatusCode", r.HttpStatusCode);
@@ -862,6 +927,7 @@ public static class WebhookDlqEndpoints
         AddParam(cmd, "@ReplayedAtUtc", (object?)r.ReplayedAtUtc ?? DBNull.Value);
         AddParam(cmd, "@Id", r.Id);
         AddParam(cmd, "@AppCode", r.AppCode);
+        AddParam(cmd, "@OrgId", orgId);
         await cmd.ExecuteNonQueryAsync(ct);
     }
 
@@ -869,6 +935,7 @@ public static class WebhookDlqEndpoints
     {
         AddParam(cmd, "@Id", r.Id);
         AddParam(cmd, "@AppCode", r.AppCode);
+        AddParam(cmd, "@OrgId", r.OrgId);
         AddParam(cmd, "@DeliveryCode", r.DeliveryCode);
         AddParam(cmd, "@EventType", r.EventType);
         AddParam(cmd, "@TargetUrl", r.TargetUrl);
@@ -891,23 +958,24 @@ public static class WebhookDlqEndpoints
     private static WebhookDeliveryRecord ReadRecord(DbDataReader reader) => new(
         Id: reader.GetString(0),
         AppCode: reader.GetString(1),
-        DeliveryCode: reader.GetString(2),
-        EventType: reader.GetString(3),
-        TargetUrl: reader.GetString(4),
-        Status: reader.GetString(5),
-        HttpStatusCode: reader.GetInt32(6),
-        LatencyMs: reader.GetInt32(7),
-        RetryCount: reader.GetInt32(8),
-        MaxRetries: reader.GetInt32(9),
-        SigningSecretHint: reader.GetString(10),
-        SignatureHeader: reader.GetString(11),
-        RequestPayloadJson: reader.GetString(12),
-        ResponsePayloadJson: reader.GetString(13),
-        AttemptHistoryJson: reader.GetString(14),
-        LastError: reader.GetString(15),
-        CreatedAtUtc: reader.GetString(16),
-        LastAttemptAtUtc: reader.GetString(17),
-        ReplayedAtUtc: reader.IsDBNull(18) ? null : reader.GetString(18));
+        OrgId: reader.GetString(2),
+        DeliveryCode: reader.GetString(3),
+        EventType: reader.GetString(4),
+        TargetUrl: reader.GetString(5),
+        Status: reader.GetString(6),
+        HttpStatusCode: reader.GetInt32(7),
+        LatencyMs: reader.GetInt32(8),
+        RetryCount: reader.GetInt32(9),
+        MaxRetries: reader.GetInt32(10),
+        SigningSecretHint: reader.GetString(11),
+        SignatureHeader: reader.GetString(12),
+        RequestPayloadJson: reader.GetString(13),
+        ResponsePayloadJson: reader.GetString(14),
+        AttemptHistoryJson: reader.GetString(15),
+        LastError: reader.GetString(16),
+        CreatedAtUtc: reader.GetString(17),
+        LastAttemptAtUtc: reader.GetString(18),
+        ReplayedAtUtc: reader.IsDBNull(19) ? null : reader.GetString(19));
 
     private static void AddParam(DbCommand cmd, string name, object value)
     {
@@ -947,6 +1015,7 @@ public static class WebhookDlqEndpoints
     public sealed record WebhookDeliveryRecord(
         string Id,
         string AppCode,
+        string OrgId,
         string DeliveryCode,
         string EventType,
         string TargetUrl,

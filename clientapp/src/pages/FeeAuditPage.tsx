@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { apiFetch, downloadBinary, fmtDate, fmtMoney } from '../api/client';
 import { ColumnDef, DataTablePaged } from '../components/DataTablePaged';
 import { useVinaPageExport } from '../vinacore-ui';
@@ -12,33 +12,56 @@ export const FeeAuditPage: React.FC<{ onFlash: (t: string, ok?: boolean) => void
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(15);
   const [q, setQ] = useState('');
+  const [debouncedQ, setDebouncedQ] = useState('');
   const [status, setStatus] = useState('');
   const [loading, setLoading] = useState(false);
+  const reqSeqRef = useRef(0);
+  const mountedRef = useRef(true);
 
-  const load = async () => {
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      reqSeqRef.current += 1;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (q === debouncedQ) return;
+    const t = setTimeout(() => {
+      setDebouncedQ(q);
+      setPage(1);
+    }, 220);
+    return () => clearTimeout(t);
+  }, [q, debouncedQ]);
+
+  const load = useCallback(async () => {
+    const reqId = ++reqSeqRef.current;
     setLoading(true);
     try {
       const sp = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
-      if (q.trim()) sp.set('q', q.trim());
+      if (debouncedQ.trim()) sp.set('q', debouncedQ.trim());
       if (status) sp.set('status', status);
       const res = await apiFetch<any>(`/api/v1/fee-audit?${sp.toString()}`);
+      if (!mountedRef.current || reqId !== reqSeqRef.current) return;
       setSummary(res.summary || {});
       setItemsData(res.items || { items: [], totalCount: 0, page: 1, pageSize: 15, totalPages: 1 });
     } catch (e: any) {
+      if (!mountedRef.current || reqId !== reqSeqRef.current) return;
       onFlash(e.message, false);
     } finally {
-      setLoading(false);
+      if (mountedRef.current && reqId === reqSeqRef.current) {
+        setLoading(false);
+      }
     }
-  };
+  }, [page, pageSize, debouncedQ, status, onFlash]);
 
   useEffect(() => {
     load();
-  }, [page, pageSize, status, refreshTick]);
-
-  useEffect(() => {
-    const t = setTimeout(() => { setPage(1); load(); }, 220);
-    return () => clearTimeout(t);
-  }, [q]);
+    return () => {
+      reqSeqRef.current += 1;
+    };
+  }, [load, refreshTick]);
 
   const runAudit = async () => {
     try {

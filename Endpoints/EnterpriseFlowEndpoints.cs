@@ -933,7 +933,27 @@ public static class EnterpriseFlowEndpoints
             await VietQrService.PostLedgerAsync(db, tc.OrgId, LedgerBucket.Available, "Debit", batch.NetPayoutAmount, "SettlementBatch", batch.SettlementCode, $"Giải ngân kỳ {batch.SettlementCode}");
             await VietQrService.PostLedgerAsync(db, tc.OrgId, LedgerBucket.EscrowAsset, "Debit", batch.NetPayoutAmount, "SettlementBatch", batch.SettlementCode, $"Chi chuyển khoản quyết toán {batch.SettlementCode}");
             if (batch.ReserveHeld > 0)
-                await VietQrService.PostLedgerAsync(db, tc.OrgId, LedgerBucket.RollingReserve, "Credit", batch.ReserveHeld, "SettlementBatch", batch.SettlementCode, $"Trích ký quỹ dự phòng {batch.SettlementCode}");
+            {
+                var org = await db.Orgs.AsNoTracking().FirstOrDefaultAsync(o => o.Id == tc.OrgId);
+                var holdDays = org is { ReserveHoldDays: > 0 } ? org.ReserveHoldDays : 30;
+                var reservePct = org?.RollingReservePercent ?? 2.0m;
+                var now = DateTime.Now;
+
+                await VietQrService.PostLedgerAsync(db, tc.OrgId, LedgerBucket.Available, "Debit", batch.ReserveHeld, "SettlementBatch", batch.SettlementCode, $"Chuyển trích ký quỹ dự phòng {batch.SettlementCode}", actor);
+                await VietQrService.PostLedgerAsync(db, tc.OrgId, LedgerBucket.RollingReserve, "Credit", batch.ReserveHeld, "SettlementBatch", batch.SettlementCode, $"Trích ký quỹ dự phòng {batch.SettlementCode}", actor);
+                db.RollingReserveHolds.Add(new RollingReserveHold
+                {
+                    OrgId = tc.OrgId,
+                    HoldCode = $"RES-{now:yyyyMMdd}-{batch.Id}-{Random.Shared.Next(100, 999)}",
+                    SettlementBatchCode = batch.SettlementCode,
+                    HoldAmount = batch.ReserveHeld,
+                    ReservePercent = reservePct,
+                    HoldDays = holdDays,
+                    ReleaseDueAt = now.AddDays(holdDays),
+                    Status = "Held",
+                    CreatedAt = now
+                });
+            }
 
             await WriteAuditAsync(db, tc.OrgId, user, "SettlePayout", "SettlementBatch", batch.SettlementCode, $"Giải ngân {batch.NetPayoutAmount:N0} đ ({chunkIndex - 1} lệnh)");
             await db.SaveChangesAsync();

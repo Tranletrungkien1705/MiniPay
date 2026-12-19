@@ -536,7 +536,7 @@ export const DlqInspectorPage: React.FC<{
     successRatePct: 0,
   });
   const [eventTypes, setEventTypes] = useState<string[]>([]);
-  const [defaultSecret, setDefaultSecret] = useState('');
+  const [signingSecretHint, setSigningSecretHint] = useState('');
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState('');
   const [pingingId, setPingingId] = useState('');
@@ -582,13 +582,13 @@ export const DlqInspectorPage: React.FC<{
         summary?: WebhookSummary;
         eventTypes?: string[];
         endpoints?: WebhookEndpointSummary[];
-        defaultSecret?: string;
+        signingSecretHint?: string;
       }>(`/api/v1/webhooks/deliveries${qs}`);
       setItems(Array.isArray(data?.items) ? data.items : []);
       if (data?.summary) setSummary(data.summary);
       if (Array.isArray(data?.eventTypes)) setEventTypes(data.eventTypes);
       if (Array.isArray(data?.endpoints)) setEndpoints(data.endpoints);
-      if (data?.defaultSecret) setDefaultSecret(data.defaultSecret);
+      if (data?.signingSecretHint) setSigningSecretHint(data.signingSecretHint);
     } catch (err: unknown) {
       notify(false, (err as Error)?.message || 'Không thể tải Sổ Webhook & DLQ.');
     } finally {
@@ -655,7 +655,7 @@ export const DlqInspectorPage: React.FC<{
   const openHmacForRow = (row?: WebhookDeliveryRecord) => {
     setHmacRowCode(row?.deliveryCode || 'Payload tùy chỉnh');
     setHmacPayload(row?.requestPayloadJson || '{"txnRef":"TXN-VQR-20261217-001","amount":4850000,"bankCode":"VCB"}');
-    setHmacSecret(defaultSecret || 'whsec_minipay_escrow_hmac_2026');
+    setHmacSecret('');
     setHmacSignature(row?.signatureHeader || '');
     setHmacResult(null);
     setHmacOpen(true);
@@ -1205,6 +1205,7 @@ export const DlqInspectorPage: React.FC<{
                 <input
                   type="text"
                   value={hmacSecret}
+                  placeholder={signingSecretHint ? `Để trống dùng secret server (${signingSecretHint})` : 'Để trống dùng secret mặc định trên server'}
                   onChange={(e) => setHmacSecret(e.target.value)}
                   style={{ width: '100%', boxSizing: 'border-box', padding: '8px 10px', borderRadius: 8, border: '1px solid #cbd5e1', fontFamily: 'monospace', fontSize: 13 }}
                 />
