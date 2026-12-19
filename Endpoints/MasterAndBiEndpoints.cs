@@ -146,10 +146,10 @@ public static class MasterAndBiEndpoints
         });
 
         // ===== MASTER 2: BANK ACCOUNTS =====
-        g.MapGet("/masters/bank-accounts", async (AppDbContext db, string? q, string? purpose, int page = 1, int pageSize = 15) =>
+        g.MapGet("/masters/bank-accounts", async (AppDbContext db, ITenantContext tc, string? q, string? purpose, int page = 1, int pageSize = 15) =>
         {
             pageSize = NormalizePageSize(pageSize);
-            var list = await db.BankAccounts.AsNoTracking().OrderBy(b => b.Id).ToListAsync();
+            var list = await db.BankAccounts.AsNoTracking().Where(b => b.OrgId == tc.OrgId || b.OrgId == null).OrderBy(b => b.Id).ToListAsync();
             if (!string.IsNullOrWhiteSpace(purpose)) list = list.Where(b => b.Purpose.Equals(purpose, StringComparison.OrdinalIgnoreCase)).ToList();
             if (!string.IsNullOrWhiteSpace(q))
             {
@@ -161,15 +161,15 @@ public static class MasterAndBiEndpoints
         g.MapPost("/masters/bank-accounts", async (BankAccount item, AppDbContext db, ITenantContext tc) =>
         {
             item.Id = 0;
-            item.OrgId ??= tc.OrgId;
+            item.OrgId = tc.OrgId;
             if (string.IsNullOrWhiteSpace(item.AccountCode)) item.AccountCode = $"BA-{item.BankCode}-{Random.Shared.Next(100, 999)}";
             item.CreatedAt = DateTime.Now; item.UpdatedAt = DateTime.Now;
             db.BankAccounts.Add(item); await db.SaveChangesAsync();
             return Results.Ok(item);
         });
-        g.MapPut("/masters/bank-accounts/{id:long}", async (long id, BankAccount dto, AppDbContext db) =>
+        g.MapPut("/masters/bank-accounts/{id:long}", async (long id, BankAccount dto, AppDbContext db, ITenantContext tc) =>
         {
-            var e = await db.BankAccounts.FirstOrDefaultAsync(x => x.Id == id);
+            var e = await db.BankAccounts.FirstOrDefaultAsync(x => x.Id == id && x.OrgId == tc.OrgId);
             if (e is null) return Results.NotFound();
             e.OwnerType = dto.OwnerType; e.BankCode = dto.BankCode; e.BankBin = dto.BankBin;
             e.AccountNumber = dto.AccountNumber; e.AccountHolderName = dto.AccountHolderName;
@@ -177,23 +177,23 @@ public static class MasterAndBiEndpoints
             e.VerificationStatus = dto.VerificationStatus; e.IsDefault = dto.IsDefault; e.IsActive = dto.IsActive; e.UpdatedAt = DateTime.Now;
             await db.SaveChangesAsync(); return Results.Ok(e);
         });
-        g.MapDelete("/masters/bank-accounts/{id:long}", async (long id, AppDbContext db) =>
+        g.MapDelete("/masters/bank-accounts/{id:long}", async (long id, AppDbContext db, ITenantContext tc) =>
         {
-            var e = await db.BankAccounts.FirstOrDefaultAsync(x => x.Id == id);
+            var e = await db.BankAccounts.FirstOrDefaultAsync(x => x.Id == id && x.OrgId == tc.OrgId);
             if (e is null) return Results.NotFound();
             db.BankAccounts.Remove(e); await db.SaveChangesAsync(); return Results.Ok(new { deleted = true });
         });
-        g.MapGet("/masters/bank-accounts/export.xlsx", async (AppDbContext db, ExportService exp) =>
+        g.MapGet("/masters/bank-accounts/export.xlsx", async (AppDbContext db, ITenantContext tc, ExportService exp) =>
         {
-            var list = await db.BankAccounts.AsNoTracking().OrderBy(b => b.Id).ToListAsync();
+            var list = await db.BankAccounts.AsNoTracking().Where(b => b.OrgId == tc.OrgId || b.OrgId == null).OrderBy(b => b.Id).ToListAsync();
             var bytes = exp.BuildGenericTableExcel("TaiKhoanNganHang",
                 ["Mã TK", "Sở hữu", "Ngân hàng", "BIN", "Số tài khoản", "Chủ tài khoản", "Chi nhánh", "Mục đích", "Xác thực", "Mặc định", "Hoạt động"],
                 list.Select(b => new object?[] { b.AccountCode, b.OwnerType, b.BankCode, b.BankBin, b.AccountNumber, b.AccountHolderName, b.BranchName, b.Purpose, b.VerificationStatus, b.IsDefault ? "Có" : "Không", b.IsActive ? "Có" : "Không" }));
             return Results.File(bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"minipay-tai-khoan-nh-{DateTime.Now:yyyyMMdd}.xlsx");
         });
-        g.MapGet("/masters/bank-accounts/export.pdf", async (AppDbContext db, ExportService exp) =>
+        g.MapGet("/masters/bank-accounts/export.pdf", async (AppDbContext db, ITenantContext tc, ExportService exp) =>
         {
-            var list = await db.BankAccounts.AsNoTracking().OrderBy(b => b.Id).ToListAsync();
+            var list = await db.BankAccounts.AsNoTracking().Where(b => b.OrgId == tc.OrgId || b.OrgId == null).OrderBy(b => b.Id).ToListAsync();
             var bytes = exp.BuildTablePdf("DANH MỤC TÀI KHOẢN NGÂN HÀNG & THỤ HƯỞNG", $"Tổng số tài khoản: {list.Count}",
                 [("TỔNG TK", list.Count.ToString(), "#0F766E"), ("ESCROW", list.Count(x => x.Purpose == "Escrow").ToString(), "#0284C7"), ("PAYOUT", list.Count(x => x.Purpose == "Payout").ToString(), "#059669"), ("VERIFIED", list.Count(x => x.VerificationStatus == "PennyDropVerified").ToString(), "#0F766E")],
                 ["Mã TK", "Loại", "NH", "BIN", "Số TK", "Chủ tài khoản", "Mục đích", "Xác thực"],
@@ -204,10 +204,10 @@ public static class MasterAndBiEndpoints
         });
 
         // ===== MASTER 3: PAYMENT CHANNEL CONFIGS =====
-        g.MapGet("/masters/channels", async (AppDbContext db, string? q, string? channelCode, int page = 1, int pageSize = 15) =>
+        g.MapGet("/masters/channels", async (AppDbContext db, ITenantContext tc, string? q, string? channelCode, int page = 1, int pageSize = 15) =>
         {
             pageSize = NormalizePageSize(pageSize);
-            var list = await db.PaymentChannelConfigs.AsNoTracking().OrderBy(c => c.RoutingPriority).ToListAsync();
+            var list = await db.PaymentChannelConfigs.AsNoTracking().Where(c => c.OrgId == tc.OrgId || c.OrgId == null).OrderBy(c => c.RoutingPriority).ToListAsync();
             if (!string.IsNullOrWhiteSpace(channelCode)) list = list.Where(c => c.ChannelCode.Equals(channelCode, StringComparison.OrdinalIgnoreCase)).ToList();
             if (!string.IsNullOrWhiteSpace(q))
             {
@@ -216,17 +216,18 @@ public static class MasterAndBiEndpoints
             }
             return Results.Ok(Paginate(list, page, pageSize));
         });
-        g.MapPost("/masters/channels", async (PaymentChannelConfig item, AppDbContext db) =>
+        g.MapPost("/masters/channels", async (PaymentChannelConfig item, AppDbContext db, ITenantContext tc) =>
         {
             item.Id = 0;
+            item.OrgId = tc.OrgId;
             if (string.IsNullOrWhiteSpace(item.ConfigCode)) item.ConfigCode = $"CFG-{item.ChannelCode}-{Random.Shared.Next(100, 999)}";
             item.SecretKeyMasked = "********";
             db.PaymentChannelConfigs.Add(item); await db.SaveChangesAsync();
             return Results.Ok(item);
         });
-        g.MapPut("/masters/channels/{id:long}", async (long id, PaymentChannelConfigUpdateDto dto, AppDbContext db) =>
+        g.MapPut("/masters/channels/{id:long}", async (long id, PaymentChannelConfigUpdateDto dto, AppDbContext db, ITenantContext tc) =>
         {
-            var e = await db.PaymentChannelConfigs.FirstOrDefaultAsync(x => x.Id == id);
+            var e = await db.PaymentChannelConfigs.FirstOrDefaultAsync(x => x.Id == id && x.OrgId == tc.OrgId);
             if (e is null) return Results.NotFound();
             if (dto.ChannelCode is not null) e.ChannelCode = dto.ChannelCode;
             if (dto.DisplayName is not null) e.DisplayName = dto.DisplayName;
@@ -244,23 +245,23 @@ public static class MasterAndBiEndpoints
             if (dto.IsActive.HasValue) e.IsActive = dto.IsActive.Value;
             await db.SaveChangesAsync(); return Results.Ok(e);
         });
-        g.MapDelete("/masters/channels/{id:long}", async (long id, AppDbContext db) =>
+        g.MapDelete("/masters/channels/{id:long}", async (long id, AppDbContext db, ITenantContext tc) =>
         {
-            var e = await db.PaymentChannelConfigs.FirstOrDefaultAsync(x => x.Id == id);
+            var e = await db.PaymentChannelConfigs.FirstOrDefaultAsync(x => x.Id == id && x.OrgId == tc.OrgId);
             if (e is null) return Results.NotFound();
             db.PaymentChannelConfigs.Remove(e); await db.SaveChangesAsync(); return Results.Ok(new { deleted = true });
         });
-        g.MapGet("/masters/channels/export.xlsx", async (AppDbContext db, ExportService exp) =>
+        g.MapGet("/masters/channels/export.xlsx", async (AppDbContext db, ITenantContext tc, ExportService exp) =>
         {
-            var list = await db.PaymentChannelConfigs.AsNoTracking().OrderBy(c => c.RoutingPriority).ToListAsync();
+            var list = await db.PaymentChannelConfigs.AsNoTracking().Where(c => c.OrgId == tc.OrgId || c.OrgId == null).OrderBy(c => c.RoutingPriority).ToListAsync();
             var bytes = exp.BuildGenericTableExcel("KenhThanhToan",
                 ["Mã cấu hình", "Kênh", "Tên hiển thị", "Phương thức", "Môi trường", "TMN / Partner", "Timeout (phút)", "Trần 1 GD (VND)", "Ưu tiên", "Bảo trì", "Hoạt động"],
                 list.Select(c => new object?[] { c.ConfigCode, c.ChannelCode, c.DisplayName, c.MethodType, c.Environment, c.PartnerOrTmnCode, c.PaymentTimeoutMinutes, c.MaxSingleTxAmount, c.RoutingPriority, c.IsMaintenance ? "Có" : "Không", c.IsActive ? "Có" : "Không" }));
             return Results.File(bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"minipay-kenh-thanh-toan-{DateTime.Now:yyyyMMdd}.xlsx");
         });
-        g.MapGet("/masters/channels/export.pdf", async (AppDbContext db, ExportService exp) =>
+        g.MapGet("/masters/channels/export.pdf", async (AppDbContext db, ITenantContext tc, ExportService exp) =>
         {
-            var list = await db.PaymentChannelConfigs.AsNoTracking().OrderBy(c => c.RoutingPriority).ToListAsync();
+            var list = await db.PaymentChannelConfigs.AsNoTracking().Where(c => c.OrgId == tc.OrgId || c.OrgId == null).OrderBy(c => c.RoutingPriority).ToListAsync();
             var bytes = exp.BuildTablePdf("DANH MỤC CẤU HÌNH KÊNH & CỔNG THANH TOÁN", $"Tổng cấu hình: {list.Count}",
                 [("TỔNG KÊNH", list.Count.ToString(), "#0F766E"), ("PRODUCTION", list.Count(x => x.Environment == "Production").ToString(), "#059669"), ("SANDBOX", list.Count(x => x.Environment == "Sandbox").ToString(), "#B45309"), ("ĐANG BẬT", list.Count(x => x.IsActive).ToString(), "#0284C7")],
                 ["Mã", "Kênh", "Tên hiển thị", "Phương thức", "Môi trường", "Partner/TMN", "Timeout", "Trần GD (VND)"],
@@ -271,10 +272,10 @@ public static class MasterAndBiEndpoints
         });
 
         // ===== MASTER 4: FEE SCHEDULES (MDR) =====
-        g.MapGet("/masters/fee-schedules", async (AppDbContext db, string? q, string? channelCode, int page = 1, int pageSize = 15) =>
+        g.MapGet("/masters/fee-schedules", async (AppDbContext db, ITenantContext tc, string? q, string? channelCode, int page = 1, int pageSize = 15) =>
         {
             pageSize = NormalizePageSize(pageSize);
-            var list = await db.FeeSchedules.AsNoTracking().OrderBy(f => f.Id).ToListAsync();
+            var list = await db.FeeSchedules.AsNoTracking().Where(f => f.OrgId == tc.OrgId || f.OrgId == null).OrderBy(f => f.Id).ToListAsync();
             if (!string.IsNullOrWhiteSpace(channelCode)) list = list.Where(f => f.ChannelCode.Equals(channelCode, StringComparison.OrdinalIgnoreCase)).ToList();
             if (!string.IsNullOrWhiteSpace(q))
             {
@@ -283,16 +284,17 @@ public static class MasterAndBiEndpoints
             }
             return Results.Ok(Paginate(list, page, pageSize));
         });
-        g.MapPost("/masters/fee-schedules", async (FeeSchedule item, AppDbContext db) =>
+        g.MapPost("/masters/fee-schedules", async (FeeSchedule item, AppDbContext db, ITenantContext tc) =>
         {
             item.Id = 0;
+            item.OrgId = tc.OrgId;
             if (string.IsNullOrWhiteSpace(item.FeeCode)) item.FeeCode = $"FEE-{item.ChannelCode}-{Random.Shared.Next(100, 999)}";
             db.FeeSchedules.Add(item); await db.SaveChangesAsync();
             return Results.Ok(item);
         });
-        g.MapPut("/masters/fee-schedules/{id:long}", async (long id, FeeScheduleUpdateDto dto, AppDbContext db) =>
+        g.MapPut("/masters/fee-schedules/{id:long}", async (long id, FeeScheduleUpdateDto dto, AppDbContext db, ITenantContext tc) =>
         {
-            var e = await db.FeeSchedules.FirstOrDefaultAsync(x => x.Id == id);
+            var e = await db.FeeSchedules.FirstOrDefaultAsync(x => x.Id == id && x.OrgId == tc.OrgId);
             if (e is null) return Results.NotFound();
             if (dto.FeeName is not null) e.FeeName = dto.FeeName;
             if (dto.ChannelCode is not null) e.ChannelCode = dto.ChannelCode;
@@ -310,23 +312,23 @@ public static class MasterAndBiEndpoints
             if (dto.IsActive.HasValue) e.IsActive = dto.IsActive.Value;
             await db.SaveChangesAsync(); return Results.Ok(e);
         });
-        g.MapDelete("/masters/fee-schedules/{id:long}", async (long id, AppDbContext db) =>
+        g.MapDelete("/masters/fee-schedules/{id:long}", async (long id, AppDbContext db, ITenantContext tc) =>
         {
-            var e = await db.FeeSchedules.FirstOrDefaultAsync(x => x.Id == id);
+            var e = await db.FeeSchedules.FirstOrDefaultAsync(x => x.Id == id && x.OrgId == tc.OrgId);
             if (e is null) return Results.NotFound();
             db.FeeSchedules.Remove(e); await db.SaveChangesAsync(); return Results.Ok(new { deleted = true });
         });
-        g.MapGet("/masters/fee-schedules/export.xlsx", async (AppDbContext db, ExportService exp) =>
+        g.MapGet("/masters/fee-schedules/export.xlsx", async (AppDbContext db, ITenantContext tc, ExportService exp) =>
         {
-            var list = await db.FeeSchedules.AsNoTracking().OrderBy(f => f.Id).ToListAsync();
+            var list = await db.FeeSchedules.AsNoTracking().Where(f => f.OrgId == tc.OrgId || f.OrgId == null).OrderBy(f => f.Id).ToListAsync();
             var bytes = exp.BuildGenericTableExcel("BieuPhiMDR",
                 ["Mã biểu phí", "Tên gói", "Kênh", "Loại GD", "Cách tính", "MDR (%)", "Phí cố định", "Giá vốn (%)", "VAT (%)", "Chịu phí", "Hoàn phí", "Hoạt động"],
                 list.Select(f => new object?[] { f.FeeCode, f.FeeName, f.ChannelCode, f.TxType, f.CalcMode, f.MdrPercent, f.FixedFeeVnd, f.CostRatePercent, f.VatPercent, f.FeeBearer, f.RefundFeePolicy, f.IsActive ? "Có" : "Không" }));
             return Results.File(bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"minipay-bieu-phi-mdr-{DateTime.Now:yyyyMMdd}.xlsx");
         });
-        g.MapGet("/masters/fee-schedules/export.pdf", async (AppDbContext db, ExportService exp) =>
+        g.MapGet("/masters/fee-schedules/export.pdf", async (AppDbContext db, ITenantContext tc, ExportService exp) =>
         {
-            var list = await db.FeeSchedules.AsNoTracking().OrderBy(f => f.Id).ToListAsync();
+            var list = await db.FeeSchedules.AsNoTracking().Where(f => f.OrgId == tc.OrgId || f.OrgId == null).OrderBy(f => f.Id).ToListAsync();
             var bytes = exp.BuildTablePdf("BẢNG BIỂU PHÍ MDR & CHIẾT KHẤU KÊNH THANH TOÁN", $"Tổng biểu phí: {list.Count}",
                 [("TỔNG GÓI PHÍ", list.Count.ToString(), "#0F766E"), ("MDR TB", $"{(list.Count > 0 ? list.Average(f => f.MdrPercent) : 0):0.##}%", "#0284C7"), ("GIÁ VỐN TB", $"{(list.Count > 0 ? list.Average(f => f.CostRatePercent) : 0):0.##}%", "#059669"), ("VAT CHUẨN", "10%", "#475569")],
                 ["Mã phí", "Tên gói biểu phí", "Kênh", "Loại", "MDR %", "Cố định", "Giá vốn %", "VAT %", "Hoàn phí"],

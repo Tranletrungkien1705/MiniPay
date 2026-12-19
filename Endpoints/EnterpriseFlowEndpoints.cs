@@ -355,7 +355,10 @@ public static class EnterpriseFlowEndpoints
             if (p.Status is not (PayStatus.Paid or PayStatus.PartiallyRefunded or PayStatus.SettledToBank))
                 return Results.BadRequest(new { error = $"Chỉ hoàn tiền được giao dịch đã thanh toán (trạng thái hiện tại: {p.Status})." });
 
-            var remaining = p.Amount - p.RefundedAmount;
+            var pendingRefundAmount = await db.RefundRequests
+                .Where(r => r.OrgId == tc.OrgId && r.PaymentIntentId == p.Id && (r.Status == RefundStatus.Requested || r.Status == RefundStatus.Approved))
+                .SumAsync(r => (long?)r.Amount) ?? 0L;
+            var remaining = Math.Max(0, p.Amount - p.RefundedAmount - pendingRefundAmount);
             var reqAmount = dto.Amount > 0 ? dto.Amount : remaining;
             if (reqAmount <= 0 || reqAmount > remaining)
                 return Results.BadRequest(new { error = $"Số tiền hoàn không hợp lệ. Tối đa có thể hoàn: {remaining:N0} đ." });
@@ -411,6 +414,8 @@ public static class EnterpriseFlowEndpoints
 
             var p = await db.Payments.FirstOrDefaultAsync(x => x.Id == rf.PaymentIntentId && x.OrgId == tc.OrgId);
             if (p is null) return Results.NotFound(new { error = "Không tìm thấy giao dịch gốc." });
+            if (rf.Amount <= 0 || p.RefundedAmount + rf.Amount > p.Amount)
+                return Results.BadRequest(new { error = $"Số tiền hoàn ({rf.Amount:N0} đ) vượt quá phần còn lại có thể hoàn của giao dịch ({Math.Max(0, p.Amount - p.RefundedAmount):N0} đ)." });
 
             rf.Status = RefundStatus.Refunded;
             rf.CompletedAt = DateTime.Now;
@@ -524,11 +529,14 @@ public static class EnterpriseFlowEndpoints
                 SlaDeadlineAt = DateTime.Now.AddDays(5),
                 OpenedAt = DateTime.Now
             };
+            await using var tx = db.Database.IsRelational() ? await db.Database.BeginTransactionAsync() : null;
             p.Status = PayStatus.Disputed;
             db.ChargebackCases.Add(cb);
+            await VietQrService.PostLedgerAsync(db, tc.OrgId, LedgerBucket.Available, "Debit", amount, "ChargebackCase", cb.CaseCode, $"Trích tạm giữ tranh chấp {cb.CaseCode}");
             await VietQrService.PostLedgerAsync(db, tc.OrgId, LedgerBucket.DisputeHold, "Credit", amount, "ChargebackCase", cb.CaseCode, $"Tạm giữ tranh chấp {cb.CaseCode}");
             await WriteAuditAsync(db, tc.OrgId, user, "OpenChargeback", "ChargebackCase", cb.CaseCode, $"Mở khiếu nại {amount:N0} đ cho {p.TxnRef}");
             await db.SaveChangesAsync();
+            if (tx is not null) await tx.CommitAsync();
 
             return Results.Ok(new { cb.Id, cb.CaseCode, status = cb.Status.ToString(), msg = "Đã mở hồ sơ khiếu nại & tạm giữ DisputeHold." });
         });
@@ -569,6 +577,7 @@ public static class EnterpriseFlowEndpoints
             }
             else
             {
+                await VietQrService.PostLedgerAsync(db, tc.OrgId, LedgerBucket.EscrowAsset, "Debit", cb.DisputeAmount, "ChargebackCase", cb.CaseCode, $"Hoàn trả ngân hàng phát hành do thua tranh chấp {cb.CaseCode}");
                 await VietQrService.PostLedgerAsync(db, tc.OrgId, LedgerBucket.PlatformFeeRevenue, "Credit", cb.PenaltyFeeAmount, "ChargebackCase", cb.CaseCode, $"Phí xử lý Chargeback {cb.CaseCode}");
                 if (p != null) p.Status = PayStatus.ChargebackLost;
             }
