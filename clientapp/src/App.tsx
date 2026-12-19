@@ -132,14 +132,14 @@ function AppRoutes() {
         <Route path="/dunning" element={<DunningCenterPage onFlash={onFlash} refreshTick={refreshTick} onChanged={bump} />} />
         <Route path="/dunning/schedules" element={<DunningSchedulesPage onFlash={onFlash} onUpdated={bump} />} />
 
-        <Route path="/masters/merchants" element={<MastersPage masterKey="merchants" onFlash={onFlash} />} />
-        <Route path="/masters/bank-accounts" element={<MastersPage masterKey="bank-accounts" onFlash={onFlash} />} />
-        <Route path="/masters/channels" element={<MastersPage masterKey="channels" onFlash={onFlash} />} />
-        <Route path="/masters/fee-schedules" element={<MastersPage masterKey="fee-schedules" onFlash={onFlash} />} />
-        <Route path="/masters/settlement-schedules" element={<MastersPage masterKey="settlement-schedules" onFlash={onFlash} />} />
-        <Route path="/masters/bank-parsers" element={<MastersPage masterKey="bank-parsers" onFlash={onFlash} />} />
-        <Route path="/masters/reason-codes" element={<MastersPage masterKey="reason-codes" onFlash={onFlash} />} />
-        <Route path="/masters/risk-rules" element={<MastersPage masterKey="risk-rules" onFlash={onFlash} />} />
+        <Route path="/masters/merchants" element={<MastersPage key="merchants" masterKey="merchants" onFlash={onFlash} />} />
+        <Route path="/masters/bank-accounts" element={<MastersPage key="bank-accounts" masterKey="bank-accounts" onFlash={onFlash} />} />
+        <Route path="/masters/channels" element={<MastersPage key="channels" masterKey="channels" onFlash={onFlash} />} />
+        <Route path="/masters/fee-schedules" element={<MastersPage key="fee-schedules" masterKey="fee-schedules" onFlash={onFlash} />} />
+        <Route path="/masters/settlement-schedules" element={<MastersPage key="settlement-schedules" masterKey="settlement-schedules" onFlash={onFlash} />} />
+        <Route path="/masters/bank-parsers" element={<MastersPage key="bank-parsers" masterKey="bank-parsers" onFlash={onFlash} />} />
+        <Route path="/masters/reason-codes" element={<MastersPage key="reason-codes" masterKey="reason-codes" onFlash={onFlash} />} />
+        <Route path="/masters/risk-rules" element={<MastersPage key="risk-rules" masterKey="risk-rules" onFlash={onFlash} />} />
 
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

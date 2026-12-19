@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { apiFetch, downloadBinary, fmtMoney, statusBadgeInfo } from '../api/client';
 import { BackdropModal } from '../components/BackdropModal';
 import { ColumnDef, DataTablePaged } from '../components/DataTablePaged';
@@ -295,46 +295,72 @@ export const MastersPage: React.FC<{ masterKey: MasterKey; onFlash: (t: string, 
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(15);
   const [q, setQ] = useState('');
+  const [debouncedQ, setDebouncedQ] = useState('');
   const [filterVal, setFilterVal] = useState('');
   const [loading, setLoading] = useState(false);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<any>(null);
   const [formState, setFormState] = useState<Record<string, any>>({});
+  const reqSeqRef = useRef(0);
+  const mountedRef = useRef(true);
 
   useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      reqSeqRef.current += 1;
+    };
+  }, []);
+
+  useEffect(() => {
+    reqSeqRef.current += 1;
     setItems([]);
     setTotalCount(0);
     setPage(1);
     setQ('');
+    setDebouncedQ('');
     setFilterVal('');
+    setModalOpen(false);
+    setEditing(null);
   }, [masterKey]);
 
-  const load = async () => {
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setDebouncedQ(q);
+      setPage(1);
+    }, 220);
+    return () => clearTimeout(t);
+  }, [q]);
+
+  const load = useCallback(async () => {
+    const reqId = ++reqSeqRef.current;
     setLoading(true);
     try {
       const sp = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
-      if (q.trim()) sp.set('q', q.trim());
+      if (debouncedQ.trim()) sp.set('q', debouncedQ.trim());
       if (spec.filterParam && filterVal) sp.set(spec.filterParam, filterVal);
       const res = await apiFetch<any>(`${spec.endpoint}?${sp.toString()}`);
+      if (!mountedRef.current || reqId !== reqSeqRef.current) return;
       setItems(res.items || []);
       setTotalCount(res.totalCount || 0);
       setTotalPages(res.totalPages || 1);
     } catch (e: any) {
+      if (!mountedRef.current || reqId !== reqSeqRef.current) return;
       onFlash(e.message, false);
     } finally {
-      setLoading(false);
+      if (mountedRef.current && reqId === reqSeqRef.current) {
+        setLoading(false);
+      }
     }
-  };
+  }, [spec.endpoint, spec.filterParam, page, pageSize, debouncedQ, filterVal, onFlash]);
 
   useEffect(() => {
     load();
-  }, [masterKey, page, pageSize, filterVal]);
-
-  useEffect(() => {
-    const t = setTimeout(() => { setPage(1); load(); }, 220);
-    return () => clearTimeout(t);
-  }, [q]);
+    return () => {
+      reqSeqRef.current += 1;
+    };
+  }, [load]);
 
   const openModal = (row?: any) => {
     setEditing(row || null);

@@ -169,7 +169,7 @@ public static class MasterAndBiEndpoints
         });
         g.MapPut("/masters/bank-accounts/{id:long}", async (long id, BankAccount dto, AppDbContext db, ITenantContext tc) =>
         {
-            var e = await db.BankAccounts.FirstOrDefaultAsync(x => x.Id == id && x.OrgId == tc.OrgId);
+            var e = await db.BankAccounts.FirstOrDefaultAsync(x => x.Id == id && (x.OrgId == tc.OrgId || x.OrgId == null));
             if (e is null) return Results.NotFound();
             e.OwnerType = dto.OwnerType; e.BankCode = dto.BankCode; e.BankBin = dto.BankBin;
             e.AccountNumber = dto.AccountNumber; e.AccountHolderName = dto.AccountHolderName;
@@ -179,7 +179,7 @@ public static class MasterAndBiEndpoints
         });
         g.MapDelete("/masters/bank-accounts/{id:long}", async (long id, AppDbContext db, ITenantContext tc) =>
         {
-            var e = await db.BankAccounts.FirstOrDefaultAsync(x => x.Id == id && x.OrgId == tc.OrgId);
+            var e = await db.BankAccounts.FirstOrDefaultAsync(x => x.Id == id && (x.OrgId == tc.OrgId || x.OrgId == null));
             if (e is null) return Results.NotFound();
             db.BankAccounts.Remove(e); await db.SaveChangesAsync(); return Results.Ok(new { deleted = true });
         });
@@ -227,7 +227,7 @@ public static class MasterAndBiEndpoints
         });
         g.MapPut("/masters/channels/{id:long}", async (long id, PaymentChannelConfigUpdateDto dto, AppDbContext db, ITenantContext tc) =>
         {
-            var e = await db.PaymentChannelConfigs.FirstOrDefaultAsync(x => x.Id == id && x.OrgId == tc.OrgId);
+            var e = await db.PaymentChannelConfigs.FirstOrDefaultAsync(x => x.Id == id && (x.OrgId == tc.OrgId || x.OrgId == null));
             if (e is null) return Results.NotFound();
             if (dto.ChannelCode is not null) e.ChannelCode = dto.ChannelCode;
             if (dto.DisplayName is not null) e.DisplayName = dto.DisplayName;
@@ -247,7 +247,7 @@ public static class MasterAndBiEndpoints
         });
         g.MapDelete("/masters/channels/{id:long}", async (long id, AppDbContext db, ITenantContext tc) =>
         {
-            var e = await db.PaymentChannelConfigs.FirstOrDefaultAsync(x => x.Id == id && x.OrgId == tc.OrgId);
+            var e = await db.PaymentChannelConfigs.FirstOrDefaultAsync(x => x.Id == id && (x.OrgId == tc.OrgId || x.OrgId == null));
             if (e is null) return Results.NotFound();
             db.PaymentChannelConfigs.Remove(e); await db.SaveChangesAsync(); return Results.Ok(new { deleted = true });
         });
@@ -294,7 +294,7 @@ public static class MasterAndBiEndpoints
         });
         g.MapPut("/masters/fee-schedules/{id:long}", async (long id, FeeScheduleUpdateDto dto, AppDbContext db, ITenantContext tc) =>
         {
-            var e = await db.FeeSchedules.FirstOrDefaultAsync(x => x.Id == id && x.OrgId == tc.OrgId);
+            var e = await db.FeeSchedules.FirstOrDefaultAsync(x => x.Id == id && (x.OrgId == tc.OrgId || x.OrgId == null));
             if (e is null) return Results.NotFound();
             if (dto.FeeName is not null) e.FeeName = dto.FeeName;
             if (dto.ChannelCode is not null) e.ChannelCode = dto.ChannelCode;
@@ -314,7 +314,7 @@ public static class MasterAndBiEndpoints
         });
         g.MapDelete("/masters/fee-schedules/{id:long}", async (long id, AppDbContext db, ITenantContext tc) =>
         {
-            var e = await db.FeeSchedules.FirstOrDefaultAsync(x => x.Id == id && x.OrgId == tc.OrgId);
+            var e = await db.FeeSchedules.FirstOrDefaultAsync(x => x.Id == id && (x.OrgId == tc.OrgId || x.OrgId == null));
             if (e is null) return Results.NotFound();
             db.FeeSchedules.Remove(e); await db.SaveChangesAsync(); return Results.Ok(new { deleted = true });
         });
@@ -417,6 +417,7 @@ public static class MasterAndBiEndpoints
         {
             var e = await db.BankCatalogAndParsers.FirstOrDefaultAsync(x => x.Id == id);
             if (e is null) return Results.NotFound();
+            if (!string.IsNullOrWhiteSpace(dto.BankCode)) e.BankCode = dto.BankCode.Trim();
             e.NapasBin = dto.NapasBin; e.ShortName = dto.ShortName; e.FullNameVi = dto.FullNameVi;
             e.StatementFileFormat = dto.StatementFileFormat; e.HeaderRowIndex = dto.HeaderRowIndex;
             e.ColBankTxnNo = dto.ColBankTxnNo; e.ColCreditAmount = dto.ColCreditAmount; e.ColRemark = dto.ColRemark;
