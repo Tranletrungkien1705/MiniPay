@@ -396,8 +396,10 @@ public static class EnterpriseFlowEndpoints
                 return Results.BadRequest(new { error = $"Chỉ duyệt được yêu cầu ở trạng thái Requested (hiện tại: {rf.Status})." });
 
             var checker = GetActorEmail(user, "approver@minipay.vn");
+            if (string.Equals(checker, rf.MakerUser, StringComparison.OrdinalIgnoreCase))
+                return Results.BadRequest(new { error = "Người lập yêu cầu không được tự duyệt. Cần một người khác duyệt." });
             rf.Status = RefundStatus.Approved;
-            rf.CheckerUser = checker == rf.MakerUser ? "checker-approver@minipay.vn" : checker;
+            rf.CheckerUser = checker;
             rf.ApprovedAt = DateTime.Now;
             await WriteAuditAsync(db, tc.OrgId, user, "ApproveRefund", "RefundRequest", rf.RefundCode, $"Duyệt hoàn tiền {rf.Amount:N0} đ");
             await db.SaveChangesAsync();
@@ -857,8 +859,11 @@ public static class EnterpriseFlowEndpoints
             if (batch.Status is not (SettlementBatchStatus.PendingReview or SettlementBatchStatus.Open or SettlementBatchStatus.CutOffLocked))
                 return Results.BadRequest(new { error = $"Không thể duyệt kỳ quyết toán ở trạng thái {batch.Status}." });
 
+            var checker = GetActorEmail(user, "approver@minipay.vn");
+            if (string.Equals(checker, batch.MakerUser, StringComparison.OrdinalIgnoreCase))
+                return Results.BadRequest(new { error = "Người lập kỳ quyết toán không được tự duyệt. Cần một người khác duyệt." });
             batch.Status = SettlementBatchStatus.Approved;
-            batch.CheckerUser = GetActorEmail(user, "approver@minipay.vn");
+            batch.CheckerUser = checker;
             batch.ApprovedAt = DateTime.Now;
             await WriteAuditAsync(db, tc.OrgId, user, "ApproveSettlement", "SettlementBatch", batch.SettlementCode, "Duyệt kỳ quyết toán");
             await db.SaveChangesAsync();
@@ -874,10 +879,12 @@ public static class EnterpriseFlowEndpoints
                 return Results.BadRequest(new { error = $"Kỳ quyết toán phải ở trạng thái Approved trước khi giải ngân (hiện tại: {batch.Status})." });
 
             var bankAcc = await db.BankAccounts.Where(a => a.OrgId == tc.OrgId && a.Purpose == "Payout" && a.IsActive).OrderByDescending(a => a.IsDefault).FirstOrDefaultAsync();
-            var destBank = bankAcc?.BankCode ?? "VCB";
-            var destBin = bankAcc?.BankBin ?? "970436";
-            var destAcc = bankAcc?.AccountNumber ?? "0011008899776";
-            var destName = bankAcc?.AccountHolderName ?? "CONG TY CP TM DV CHUAN VN";
+            if (bankAcc is null || string.IsNullOrWhiteSpace(bankAcc.AccountNumber))
+                return Results.BadRequest(new { error = "Chưa khai báo tài khoản nhận tiền quyết toán. Hãy thêm tài khoản chi (Payout) trước khi giải ngân." });
+            var destBank = bankAcc.BankCode;
+            var destBin = bankAcc.BankBin;
+            var destAcc = bankAcc.AccountNumber;
+            var destName = bankAcc.AccountHolderName;
 
             // Auto chunk if > 499,999,999 VND per NAPAS 247 limit
             const long max247 = 499_000_000;
@@ -1089,7 +1096,7 @@ public static class EnterpriseFlowEndpoints
     }
 
     internal static string GetActorEmail(ClaimsPrincipal user, string fallback)
-        => user.FindFirst("email")?.Value ?? user.Identity?.Name ?? fallback;
+        => user.FindFirst("email")?.Value ?? user.Identity?.Name ?? user.FindFirst("sub")?.Value ?? fallback;
 
     internal static async Task WriteAuditAsync(AppDbContext db, Guid? orgId, ClaimsPrincipal user, string action, string entity, string entityId, string detail)
     {

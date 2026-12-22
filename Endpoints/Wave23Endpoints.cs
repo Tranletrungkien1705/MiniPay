@@ -93,6 +93,10 @@ public static class Wave23Endpoints
             {
                 var bankAcc = await db.BankAccounts.Where(a => a.OrgId == tc.OrgId && a.Purpose == "Payout" && a.IsActive)
                     .OrderByDescending(a => a.IsDefault).FirstOrDefaultAsync();
+                if (bankAcc is null || string.IsNullOrWhiteSpace(bankAcc.AccountNumber))
+                    return Results.BadRequest(new { error = "Chưa khai báo tài khoản nhận tiền (Payout) của đơn vị." });
+                if (string.IsNullOrWhiteSpace(rule.PartnerAccountNo))
+                    return Results.BadRequest(new { error = $"Quy tắc {rule.RuleCode} chưa có số tài khoản đối tác." });
 
                 var poMerchant = new PayoutOrder
                 {
@@ -101,17 +105,16 @@ public static class Wave23Endpoints
                     PayoutType = "SplitPrimary",
                     Amount = primaryAmt,
                     FeeAmount = 3_300,
-                    DestBankCode = bankAcc?.BankCode ?? "VCB",
-                    DestBankBin = bankAcc?.BankBin ?? "970436",
-                    DestAccountNo = bankAcc?.AccountNumber ?? "0011008899776",
-                    DestAccountName = bankAcc?.AccountHolderName ?? "CONG TY CP TM DV CHUAN VN",
+                    DestBankCode = bankAcc.BankCode,
+                    DestBankBin = bankAcc.BankBin,
+                    DestAccountNo = bankAcc.AccountNumber,
+                    DestAccountName = bankAcc.AccountHolderName,
                     Remark = $"CHIA TIEN MERCHANT {code}",
                     Channel = primaryAmt > 499_999_999 ? "CITAD" : "NAPAS247",
                     BankTraceNo = $"NP247-SP1-{Random.Shared.Next(100000, 999999)}",
                     Status = PayoutStatus.Succeeded,
                     RequiresTwoFactor = primaryAmt >= 10_000_000,
                     MakerUser = actor,
-                    CheckerUser = actor == "approver@minipay.vn" ? "cfo@minipay.vn" : "approver@minipay.vn",
                     CreatedAt = DateTime.Now,
                     ApprovedAt = DateTime.Now,
                     ExecutedAt = DateTime.Now
@@ -125,7 +128,7 @@ public static class Wave23Endpoints
                     FeeAmount = 3_300,
                     DestBankCode = rule.PartnerBankCode,
                     DestBankBin = rule.PartnerBankBin,
-                    DestAccountNo = string.IsNullOrWhiteSpace(rule.PartnerAccountNo) ? "19036677889901" : rule.PartnerAccountNo,
+                    DestAccountNo = rule.PartnerAccountNo,
                     DestAccountName = string.IsNullOrWhiteSpace(rule.PartnerAccountName) ? rule.PartnerName.ToUpperInvariant() : rule.PartnerAccountName,
                     Remark = $"CHIA TIEN DOI TAC {code}",
                     Channel = partnerAmt > 499_999_999 ? "CITAD" : "NAPAS247",
@@ -133,7 +136,6 @@ public static class Wave23Endpoints
                     Status = PayoutStatus.Succeeded,
                     RequiresTwoFactor = partnerAmt >= 10_000_000,
                     MakerUser = actor,
-                    CheckerUser = actor == "approver@minipay.vn" ? "cfo@minipay.vn" : "approver@minipay.vn",
                     CreatedAt = DateTime.Now,
                     ApprovedAt = DateTime.Now,
                     ExecutedAt = DateTime.Now

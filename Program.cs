@@ -594,24 +594,7 @@ app.MapPost("/api/spa/payments/{id:long}/confirm", async (long id, ConfirmPayDto
     return Results.Ok(new { p.Id, p.TxnRef, status = p.Status.ToString(), p.PaidAt, p.VnpTransactionNo, msg = "Đã xác nhận thanh toán thành công." });
 }).RequireAuthorization();
 
-app.MapPost("/api/spa/payments/{id:long}/refund", async (long id, RefundPayDto? dto, AppDbContext db, ITenantContext tc) =>
-{
-    using var tx = await db.Database.BeginTransactionAsync();
-    var p = await db.Payments.FirstOrDefaultAsync(x => x.Id == id && x.OrgId == tc.OrgId);
-    if (p is null) return Results.NotFound(new { error = $"Không tìm thấy giao dịch #{id}." });
-    if (p.Status is not (PayStatus.Paid or PayStatus.SettledToBank))
-        return Results.BadRequest(new { error = $"Chỉ hoàn tiền được giao dịch Đã thanh toán (hiện tại: {p.Status})." });
-
-    p.Status = PayStatus.Refunded;
-    p.RefundedAmount = p.Amount;
-    p.RefundedAt = DateTime.Now;
-    p.RefundReason = string.IsNullOrWhiteSpace(dto?.Reason) ? "Hoàn tiền theo yêu cầu khách hàng" : dto!.Reason!.Trim();
-    await db.SaveChangesAsync();
-    await tx.CommitAsync();
-
-    return Results.Ok(new { p.Id, p.TxnRef, status = p.Status.ToString(), p.RefundedAt, p.RefundReason, msg = "Đã hoàn tiền giao dịch." });
-}).RequireAuthorization();
-
+// Hoàn tiền chỉ đi qua /api/v1/refunds (người lập và người duyệt tách biệt).
 app.MapPost("/api/spa/reconcile/batches/{id:long}/resolve/{detailId:long}", async (long id, long detailId, ResolveDto? dto, ReconcileService recService, ITenantContext tc) =>
 {
     var (ok, msg, batch) = await recService.ResolveDiscrepancyAsync(id, detailId, tc.OrgId, dto?.Note);
@@ -730,7 +713,6 @@ app.Run();
 record CreatePayDto(long Amount, string? OrderId, string? OrderInfo, string? BankCode);
 record CreatePayReqDto(long Amount, string? OrderId, string? OrderInfo, string? Provider, string? BankCode);
 record ConfirmPayDto(string? BankCode, string? BankTxnNo);
-record RefundPayDto(string? Reason);
 record ResolveDto(string? Note);
 record RegisterOrgDto(string Name);
 record ImportPayDto(string? TxnRef, string? OrderId, long Amount, string? OrderInfo, string? BankCode, bool IsPaid, DateTime? CreatedAt);

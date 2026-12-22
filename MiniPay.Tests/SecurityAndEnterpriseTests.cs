@@ -30,7 +30,7 @@ public class SecurityAndEnterpriseTests
             {
                 new Claim("sub", "test-admin"),
                 new Claim("name", "Admin Tester"),
-                new Claim("email", "admin@minipay.vn"),
+                new Claim("email", Request.Headers.TryGetValue("X-Test-Email", out var mail) ? mail.ToString() : "admin@minipay.vn"),
                 new Claim("role", "Admin")
             };
             var identity = new ClaimsIdentity(claims, "Test");
@@ -149,7 +149,10 @@ public class SecurityAndEnterpriseTests
             var rfId = rfJson.GetProperty("id").GetInt64();
             Assert.Equal("Requested", rfJson.GetProperty("status").GetString());
 
-            var rfApprove = await client.PostAsync($"/api/v1/refunds/{rfId}/approve", null);
+            Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsync($"/api/v1/refunds/{rfId}/approve", null)).StatusCode); // không được tự duyệt
+            using var rfIdChecker = factory.CreateClient();
+            rfIdChecker.DefaultRequestHeaders.Add("X-Test-Email", "checker@minipay.vn");
+            var rfApprove = await rfIdChecker.PostAsync($"/api/v1/refunds/{rfId}/approve", null);
             Assert.Equal(HttpStatusCode.OK, rfApprove.StatusCode);
             Assert.Equal("Approved", (await rfApprove.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("status").GetString());
 
@@ -218,7 +221,10 @@ public class SecurityAndEnterpriseTests
             var stlGen = await client.PostAsync("/api/v1/settlements/generate", null);
             Assert.Equal(HttpStatusCode.OK, stlGen.StatusCode);
             var stlId = (await stlGen.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetInt64();
-            Assert.Equal(HttpStatusCode.OK, (await client.PostAsync($"/api/v1/settlements/{stlId}/approve", null)).StatusCode);
+            Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsync($"/api/v1/settlements/{stlId}/approve", null)).StatusCode); // không được tự duyệt
+            using var stlIdChecker = factory.CreateClient();
+            stlIdChecker.DefaultRequestHeaders.Add("X-Test-Email", "checker@minipay.vn");
+            Assert.Equal(HttpStatusCode.OK, (await stlIdChecker.PostAsync($"/api/v1/settlements/{stlId}/approve", null)).StatusCode);
             Assert.Equal(HttpStatusCode.OK, (await client.PostAsync($"/api/v1/settlements/{stlId}/payout", null)).StatusCode);
 
             // BI Report JSON + XLSX + PDF

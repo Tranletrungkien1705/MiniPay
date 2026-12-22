@@ -31,7 +31,7 @@ public sealed class DomainWorkflowE2ETests
             {
                 new Claim("sub", "e2e-admin"),
                 new Claim("name", "E2E Admin"),
-                new Claim("email", "e2e-admin@minipay.vn"),
+                new Claim("email", Request.Headers.TryGetValue("X-Test-Email", out var mail) ? mail.ToString() : "e2e-admin@minipay.vn"),
                 new Claim("role", "Admin")
             };
             var identity = new ClaimsIdentity(claims, "Test");
@@ -220,7 +220,10 @@ public sealed class DomainWorkflowE2ETests
             Assert.Equal(HttpStatusCode.OK, rfCreate.StatusCode);
             var rfId = (await rfCreate.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetInt64();
 
-            Assert.Equal(HttpStatusCode.OK, (await client.PostAsync($"/api/v1/refunds/{rfId}/approve", null)).StatusCode);
+            Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsync($"/api/v1/refunds/{rfId}/approve", null)).StatusCode); // không được tự duyệt
+            using var rfIdChecker = factory.CreateClient();
+            rfIdChecker.DefaultRequestHeaders.Add("X-Test-Email", "checker@minipay.vn");
+            Assert.Equal(HttpStatusCode.OK, (await rfIdChecker.PostAsync($"/api/v1/refunds/{rfId}/approve", null)).StatusCode);
             var rfExec = await client.PostAsync($"/api/v1/refunds/{rfId}/execute", null);
             Assert.Equal(HttpStatusCode.OK, rfExec.StatusCode);
             Assert.Equal("PartiallyRefunded", (await rfExec.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("paymentStatus").GetString());
@@ -245,7 +248,10 @@ public sealed class DomainWorkflowE2ETests
             Assert.Equal(HttpStatusCode.OK, genStl.StatusCode);
             var stlId = (await genStl.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetInt64();
 
-            Assert.Equal(HttpStatusCode.OK, (await client.PostAsync($"/api/v1/settlements/{stlId}/approve", null)).StatusCode);
+            Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsync($"/api/v1/settlements/{stlId}/approve", null)).StatusCode); // không được tự duyệt
+            using var stlIdChecker = factory.CreateClient();
+            stlIdChecker.DefaultRequestHeaders.Add("X-Test-Email", "checker@minipay.vn");
+            Assert.Equal(HttpStatusCode.OK, (await stlIdChecker.PostAsync($"/api/v1/settlements/{stlId}/approve", null)).StatusCode);
             var payoutResp = await client.PostAsync($"/api/v1/settlements/{stlId}/payout", null);
             Assert.Equal(HttpStatusCode.OK, payoutResp.StatusCode);
             Assert.Equal("Settled", (await payoutResp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("status").GetString());
