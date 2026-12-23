@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using MiniPay.Data;
 using MiniPay.Services;
+using static MiniPay.Endpoints.EnterpriseFlowEndpoints;
 
 namespace MiniPay.Endpoints;
 
@@ -215,7 +216,7 @@ public static class DunningEndpoints
                 item = log,
                 message = $"Đã ghi nhận tất toán công nợ quá hạn cho hóa đơn {log!.InvoiceRef}."
             });
-        });
+        }).RequireMoneyRole();
 
         endpoints.MapPost("/api/v1/invoices/{id}/dunning/pause", async (
             string id,
@@ -268,8 +269,5 @@ public static class DunningEndpoints
         return endpoints;
     }
 
-    private static string ResolveActor(ClaimsPrincipal user) =>
-        user.FindFirst("email")?.Value
-        ?? user.Identity?.Name
-        ?? "treasurer@minipay.vn";
+    private static string ResolveActor(ClaimsPrincipal user) => EnterpriseFlowEndpoints.GetActorEmail(user);
 }

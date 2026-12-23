@@ -84,6 +84,7 @@ builder.Services.AddVinaCorePlatform(opts =>
 {
     opts.ConnectionString = ResolveConn(builder.Configuration);
     opts.SystemCode = "MiniPay";
+    opts.ReadOnlyPostPaths = ["/api/v1/export/table.xlsx", "/api/v1/export/table.pdf"]; // chỉ tính và xuất, không ghi dữ liệu
     opts.GeminiModel = Environment.GetEnvironmentVariable("GEMINI_MODEL") ?? VinaGeminiOpenAiClient.DefaultGeminiModel;
     opts.Persona = new VinaCopilotPersona(
         BotName: "PayOpsCopilot",
@@ -131,6 +132,7 @@ if (DbUtil.IsPostgres(activeConn))
     {
         try
         {
+            await using var startupLock = await VinaCore.Core.Data.VinaSafeMigrator.LockStartupAsync(activeConn, "minipay");
             using var scope = app.Services.CreateScope();
             await Seeder.SeedAsync(scope.ServiceProvider.GetRequiredService<AppDbContext>());
         }
@@ -216,6 +218,7 @@ app.UseStaticFiles();
 
 app.MapPost("/api/pay/create", async (CreatePayDto dto, VnPayService vnp, AppDbContext db, ITenantContext tenant, HttpContext ctx) =>
 {
+    if (!vnp.Configured) return Results.BadRequest(new { error = VnPayService.NotConfigured });
     if (dto.Amount <= 0) return Results.BadRequest(new { error = "Amount phải > 0 (VND)." });
     var txnRef = DateTime.Now.ToString("yyyyMMddHHmmssfff") + Random.Shared.Next(100, 999);
     var orderInfo = string.IsNullOrWhiteSpace(dto.OrderInfo) ? $"ThanhToanDon{dto.OrderId}" : dto.OrderInfo!;
@@ -240,7 +243,7 @@ app.MapPost("/api/pay/create", async (CreatePayDto dto, VnPayService vnp, AppDbC
 app.MapGet("/api/pay/ipn", async (VnPayService vnp, AppDbContext db, HttpContext ctx) =>
 {
     var q = ctx.Request.Query.Select(kv => new KeyValuePair<string, string>(kv.Key, kv.Value.ToString())).ToList();
-    if (vnp.UsesPublicSecret && app.Environment.IsProduction() || !vnp.ValidateSignature(q, out _))
+    if (!vnp.ValidateSignature(q, out _))
         return Results.Json(new { RspCode = "97", Message = "Invalid signature" });
 
     var txnRef = ctx.Request.Query["vnp_TxnRef"].ToString();
@@ -273,7 +276,7 @@ app.MapGet("/api/pay/return", (VnPayService vnp, HttpContext ctx) =>
         txnRef = ctx.Request.Query["vnp_TxnRef"].ToString(),
         responseCode = rsp,
         success = ok && rsp == "00",
-        message = !ok ? "Sai chữ ký" : rsp == "00" ? "Thanh toán thành công" : "Thanh toán thất bại/hủy"
+        message = !vnp.Configured ? VnPayService.NotConfigured : !ok ? "Sai chữ ký" : rsp == "00" ? "Thanh toán thành công" : "Thanh toán thất bại/hủy"
     });
 }).AllowAnonymous();
 
@@ -294,6 +297,7 @@ app.MapGet("/api/pay/status", async (string txnRef, AppDbContext db, ITenantCont
 
 app.MapPost("/api/pay/momo/create", async (CreatePayDto dto, MomoService momo, AppDbContext db, ITenantContext tenant, HttpContext ctx) =>
 {
+    if (!momo.Configured) return Results.BadRequest(new { error = MomoService.NotConfigured });
     if (dto.Amount <= 0) return Results.BadRequest(new { error = "Amount phải > 0 (VND)." });
     var orderId = (dto.OrderId ?? "OD") + "-" + DateTime.Now.ToString("yyyyMMddHHmmssfff");
     var requestId = orderId;
@@ -318,7 +322,7 @@ app.MapPost("/api/pay/momo/create", async (CreatePayDto dto, MomoService momo, A
 
 app.MapPost("/api/pay/momo/ipn", async (MomoIpn dto, MomoService momo, AppDbContext db) =>
 {
-    if (momo.UsesPublicSecret && app.Environment.IsProduction() || !momo.ValidateIpn(dto)) return Results.Json(new { RspCode = "97", Message = "Invalid signature" });
+    if (!momo.ValidateIpn(dto)) return Results.Json(new { RspCode = "97", Message = "Invalid signature" });
     var p = await db.Payments.FirstOrDefaultAsync(x => x.TxnRef == dto.orderId);
     if (p is null) return Results.Json(new { RspCode = "01", Message = "Order not found" });
     if (p.Amount != dto.amount) return Results.Json(new { RspCode = "04", Message = "Invalid amount" });
@@ -364,7 +368,7 @@ app.MapGet("/api/pay/momo/return", (MomoService momo, HttpContext ctx) =>
         amount = dto.amount,
         resultCode = dto.resultCode,
         success,
-        message = !ok ? "Sai chữ ký" : success ? "Thanh toán thành công" : (string.IsNullOrWhiteSpace(dto.message) ? "Thanh toán thất bại/hủy" : dto.message)
+        message = !momo.Configured ? MomoService.NotConfigured : !ok ? "Sai chữ ký" : success ? "Thanh toán thành công" : (string.IsNullOrWhiteSpace(dto.message) ? "Thanh toán thất bại/hủy" : dto.message)
     });
 }).AllowAnonymous();
 
@@ -410,7 +414,7 @@ app.MapPost("/api/import/payments", async (List<ImportPayDto> rows, AppDbContext
     }
     await db.SaveChangesAsync();
     return Results.Ok(new { added, skipped, total = added + skipped });
-}).RequireAuthorization();
+}).RequireMoneyRole();
 
 // ===== Đối soát sao kê ngân hàng (TẤT CẢ ĐÃ KHÓA AUTH!) =====
 
@@ -446,7 +450,7 @@ app.MapPost("/api/reconcile/batches", async (CreateReconcileBatchDto dto, Reconc
             d.DiscrepancyReason, d.MatchedAt, d.ResolutionAction, d.ResolvedBy, d.ResolvedAt
         })
     });
-}).RequireAuthorization();
+}).RequireMoneyRole();
 
 app.MapGet("/api/reconcile/batches", async (AppDbContext db, ITenantContext tc, string? status, string? bankCode) =>
 {
@@ -504,7 +508,7 @@ app.MapPost("/api/reconcile/batches/{id:long}/re-run", async (long id, Reconcile
         batch.MismatchedCount, batch.UnmatchedCount, batch.TotalAmount, batch.MatchedAmount,
         status = batch.Status.ToString(), batch.CompletedAt
     });
-}).RequireAuthorization();
+}).RequireMoneyRole();
 
 app.MapGet("/api/reconcile/summary", async (AppDbContext db, ITenantContext tc) =>
 {
@@ -561,10 +565,12 @@ app.MapGet("/api/spa/payments", async (AppDbContext db, ITenantContext tc, strin
     return Results.Ok(list);
 }).RequireAuthorization();
 
-app.MapPost("/api/spa/payments", async (CreatePayReqDto dto, VnPayService vnp, AppDbContext db, ITenantContext tc, HttpContext ctx) =>
+app.MapPost("/api/spa/payments", async (CreatePayReqDto dto, VnPayService vnp, MomoService momo, AppDbContext db, ITenantContext tc, HttpContext ctx) =>
 {
     if (dto.Amount <= 0) return Results.BadRequest(new { error = "Số tiền thanh toán phải > 0 VND." });
     var provider = string.IsNullOrWhiteSpace(dto.Provider) ? "vietqr" : dto.Provider.Trim().ToLowerInvariant();
+    if (provider == "vnpay" && !vnp.Configured) return Results.BadRequest(new { error = VnPayService.NotConfigured });
+    if (provider == "momo" && !momo.Configured) return Results.BadRequest(new { error = MomoService.NotConfigured });
     var txnRef = $"TXN-{DateTime.Now:yyyyMMddHHmmss}-{Random.Shared.Next(100, 999)}";
     var orderId = string.IsNullOrWhiteSpace(dto.OrderId) ? $"ORD-{DateTime.Now:HHmmss}" : dto.OrderId.Trim();
     var orderInfo = string.IsNullOrWhiteSpace(dto.OrderInfo) ? $"Thanh toan don {orderId}" : dto.OrderInfo.Trim();
@@ -585,7 +591,7 @@ app.MapPost("/api/spa/payments", async (CreatePayReqDto dto, VnPayService vnp, A
     await db.SaveChangesAsync();
 
     var baseUrl = $"{ctx.Request.Scheme}://{ctx.Request.Host}";
-    var payUrl = vnp.BuildPaymentUrl(txnRef, dto.Amount, orderInfo, "127.0.0.1", $"{baseUrl}/api/pay/return", bankCode);
+    var payUrl = !vnp.Configured ? null : vnp.BuildPaymentUrl(txnRef, dto.Amount, orderInfo, "127.0.0.1", $"{baseUrl}/api/pay/return", bankCode);
 
     return Results.Ok(new
     {
@@ -611,15 +617,15 @@ app.MapPost("/api/spa/payments/{id:long}/confirm", async (long id, ConfirmPayDto
     await tx.CommitAsync();
 
     return Results.Ok(new { p.Id, p.TxnRef, status = p.Status.ToString(), p.PaidAt, p.VnpTransactionNo, msg = "Đã xác nhận thanh toán thành công." });
-}).RequireAuthorization();
+}).RequireMoneyRole();
 
 // Hoàn tiền chỉ đi qua /api/v1/refunds (người lập và người duyệt tách biệt).
-app.MapPost("/api/spa/reconcile/batches/{id:long}/resolve/{detailId:long}", async (long id, long detailId, ResolveDto? dto, ReconcileService recService, ITenantContext tc) =>
+app.MapPost("/api/spa/reconcile/batches/{id:long}/resolve/{detailId:long}", async (long id, long detailId, ResolveDto? dto, ReconcileService recService, ITenantContext tc, ClaimsPrincipal user) =>
 {
-    var (ok, msg, batch) = await recService.ResolveDiscrepancyAsync(id, detailId, tc.OrgId, dto?.Note);
+    var (ok, msg, batch) = await recService.ResolveDiscrepancyAsync(id, detailId, tc.OrgId, dto?.Note, null, EnterpriseFlowEndpoints.GetActorEmail(user));
     if (!ok) return Results.BadRequest(new { error = msg });
     return Results.Ok(new { ok, msg, batchStatus = batch!.Status.ToString(), batch.MatchedCount, batch.MismatchedCount, batch.UnmatchedCount, batch.MatchedAmount });
-}).RequireAuthorization();
+}).RequireMoneyRole();
 
 app.MapGet("/api/spa/settlement", async (AppDbContext db, ITenantContext tc) =>
 {

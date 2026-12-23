@@ -81,6 +81,9 @@ export const PaymentsPage: React.FC<PaymentsPageProps> = ({
   const [newBankCode, setNewBankCode] = useState('VCB');
   const [createdQr, setCreatedQr] = useState<any>(null);
   const [busy, setBusy] = useState(false);
+  const [gateways, setGateways] = useState<{ vnpay: boolean; momo: boolean } | null>(null);
+  useEffect(() => { apiFetch<any>('/api/v1/payments/gateways').then(setGateways).catch(() => {}); }, []);
+  const missing = gateways ? [!gateways.vnpay && 'VNPay', !gateways.momo && 'MoMo'].filter(Boolean).join(' và ') : '';
 
   const load = async () => {
     setLoading(true);
@@ -219,6 +222,11 @@ export const PaymentsPage: React.FC<PaymentsPageProps> = ({
 
   return (
     <>
+      {missing && (
+        <div className="gateway-notice" role="status">
+          Cổng {missing} chưa cấu hình trên máy chủ, chưa thu tiền qua kênh này được. VietQR vẫn dùng bình thường.
+        </div>
+      )}
       <DataTablePaged
         title="Quản lý Giao dịch Thu hộ & Máy trạng thái (Pay-in)"
         columns={columns}
@@ -305,8 +313,8 @@ export const PaymentsPage: React.FC<PaymentsPageProps> = ({
                     <label>Kênh thanh toán</label>
                     <select className="select" value={newProvider} onChange={(e) => setNewProvider(e.target.value)}>
                       <option value="vietqr">VietQR (NAPAS 24/7)</option>
-                      <option value="vnpay">VNPay v2.1.0</option>
-                      <option value="momo">Ví MoMo v2</option>
+                      <option value="vnpay" disabled={gateways?.vnpay === false}>VNPay v2.1.0{gateways?.vnpay === false ? ' (chưa cấu hình)' : ''}</option>
+                      <option value="momo" disabled={gateways?.momo === false}>Ví MoMo v2{gateways?.momo === false ? ' (chưa cấu hình)' : ''}</option>
                       <option value="bank_transfer">Chuyển khoản B2B</option>
                     </select>
                   </div>

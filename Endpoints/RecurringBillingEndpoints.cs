@@ -247,8 +247,5 @@ public static class RecurringBillingEndpoints
         });
     }
 
-    private static string ResolveActor(ClaimsPrincipal user) =>
-        user.FindFirst("email")?.Value
-        ?? user.Identity?.Name
-        ?? "treasurer@minipay.vn";
+    private static string ResolveActor(ClaimsPrincipal user) => EnterpriseFlowEndpoints.GetActorEmail(user);
 }

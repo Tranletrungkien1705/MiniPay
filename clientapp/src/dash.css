@@ -1,7 +1,8 @@
 html body :is(.vsky-topbar, .vsky-shell) { --vsky-brand: #025c3b; --vsky-brand-hover: #01452c; }
-html body :is(.vsky-brand-mark, .vc-copilot-fab) { background: #025c3b !important; }
+html body .vc-copilot-fab { background: #025c3b !important; }
 /* Điện thoại: chừa chỗ cho nút mở menu, thanh trên từng đẩy nó ra khỏi màn hình */
 @media (max-width: 560px) {
   html body .vsky-topbar-left { flex: 0 0 auto; overflow: visible; }
   html body .vsky-topbar :is(.vefx-trigger-btn, .vrbac-btn, .vsky-brand-name, .vsky-brand-sub) { display: none !important; }
 }
+.gateway-notice { margin-bottom: 12px; padding: 12px 16px; border-left: 4px solid var(--warn); border-radius: 8px; background: var(--warn-bg); color: #7a3b0c; font-weight: 600; }

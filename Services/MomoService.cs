@@ -8,14 +8,16 @@ namespace MiniPay.Services;
 /// Cổng MoMo (API v2): tạo giao dịch (POST /v2/gateway/api/create ký HMAC-SHA256) + xác thực chữ ký IPN.
 /// Cấu hình env: MOMO_PARTNERCODE, MOMO_ACCESSKEY, MOMO_SECRETKEY, MOMO_ENDPOINT (mặc định test sandbox).
 /// </summary>
-public sealed class MomoService(IHttpClientFactory httpFactory, IConfiguration cfg)
+public sealed class MomoService(IHttpClientFactory httpFactory, IConfiguration cfg, IHostEnvironment env)
 {
     private string Cfg(string k, string def) => Environment.GetEnvironmentVariable(k) ?? cfg[k] ?? def;
     public string PartnerCode => Cfg("MOMO_PARTNERCODE", "MOMO");
     private string AccessKey => Cfg("MOMO_ACCESSKEY", "F8BBA842ECF85");
-    private string SecretKey => Cfg("MOMO_SECRETKEY", PublicTestSecret);
+    private string SecretKey => Cfg("MOMO_SECRETKEY", "") is { } k && !string.IsNullOrWhiteSpace(k) ? k.Trim() : PublicTestSecret;
     private const string PublicTestSecret = "K951B6PE1waDMi640xX08PD3vg6EkVlz"; // khóa thử MoMo công bố công khai, ai cũng ký được
-    public bool UsesPublicSecret => SecretKey == PublicTestSecret;
+    /// <summary>Có khóa riêng. Máy dev được dùng khóa thử; bản thật thì không tạo giao dịch, không nhận kết quả.</summary>
+    public bool Configured => SecretKey != PublicTestSecret || env.IsDevelopment();
+    public const string NotConfigured = "Cổng MoMo chưa cấu hình (thiếu MOMO_SECRETKEY trên máy chủ).";
     private string Endpoint => Cfg("MOMO_ENDPOINT", "https://test-payment.momo.vn/v2/gateway/api/create");
 
     private string Sign(string raw)
@@ -31,6 +33,7 @@ public sealed class MomoService(IHttpClientFactory httpFactory, IConfiguration c
     public async Task<(string? PayUrl, string? Deeplink, int ResultCode, string Message, string Raw)> CreateAsync(
         string orderId, string requestId, long amount, string orderInfo, string redirectUrl, string ipnUrl, string extraData = "")
     {
+        if (!Configured) return (null, null, -1, NotConfigured, "");
         const string requestType = "captureWallet";
         var raw = $"accessKey={AccessKey}&amount={amount}&extraData={extraData}&ipnUrl={ipnUrl}&orderId={orderId}"
                 + $"&orderInfo={orderInfo}&partnerCode={PartnerCode}&redirectUrl={redirectUrl}&requestId={requestId}&requestType={requestType}";
@@ -64,6 +67,7 @@ public sealed class MomoService(IHttpClientFactory httpFactory, IConfiguration c
     /// <summary>Xác thực chữ ký IPN MoMo (POST JSON). Ký theo thứ tự cố định các trường v2.</summary>
     public bool ValidateIpn(MomoIpn d)
     {
+        if (!Configured) return false;
         var raw = $"accessKey={AccessKey}&amount={d.amount}&extraData={d.extraData}&message={d.message}"
                 + $"&orderId={d.orderId}&orderInfo={d.orderInfo}&orderType={d.orderType}&partnerCode={d.partnerCode}"
                 + $"&payType={d.payType}&requestId={d.requestId}&responseTime={d.responseTime}&resultCode={d.resultCode}&transId={d.transId}";

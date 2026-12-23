@@ -116,7 +116,7 @@ public static class WebhookDlqEndpoints
             if (existing is null)
                 return Results.NotFound(new { error = $"Không tìm thấy bản ghi webhook '{id}'." });
 
-            var actor = ResolveActor(http, req?.Actor);
+            var actor = ResolveActor(http);
             var secret = string.IsNullOrWhiteSpace(req?.Secret) ? ResolveSigningSecret() : req!.Secret!.Trim();
             var note = string.IsNullOrWhiteSpace(req?.Note) ? "Phát lại thủ công từ Sổ Webhook & DLQ" : req!.Note!.Trim();
 
@@ -235,7 +235,7 @@ public static class WebhookDlqEndpoints
             if (existing is null)
                 return Results.NotFound(new { error = $"Không tìm thấy bản ghi webhook '{id}'." });
 
-            var actor = ResolveActor(http, req?.Actor);
+            var actor = ResolveActor(http);
             var secret = string.IsNullOrWhiteSpace(req?.Secret) ? ResolveSigningSecret() : req!.Secret!.Trim();
             var note = string.IsNullOrWhiteSpace(req?.Note) ? "Phát lại thủ công từ Webhook DLQ Inspector" : req!.Note!.Trim();
 
@@ -337,7 +337,7 @@ public static class WebhookDlqEndpoints
                 return Results.BadRequest(new { error = "TargetUrl phải là URL HTTP hoặc HTTPS hợp lệ." });
 
             var now = DateTime.UtcNow;
-            var actor = ResolveActor(http, req?.Actor);
+            var actor = ResolveActor(http);
             var secret = string.IsNullOrWhiteSpace(req?.Secret) ? ResolveSigningSecret() : req!.Secret!.Trim();
             var eventType = string.IsNullOrWhiteSpace(req?.EventType) ? "webhook.test.ping" : req!.EventType!.Trim();
 
@@ -444,7 +444,7 @@ public static class WebhookDlqEndpoints
 
         await using var tx = await conn.BeginTransactionAsync(ct);
 
-        var actor = ResolveActor(http, req.Actor);
+        var actor = ResolveActor(http);
         var secret = string.IsNullOrWhiteSpace(req.Secret) ? ResolveSigningSecret() : req.Secret.Trim();
         var note = string.IsNullOrWhiteSpace(req.Note) ? "Phát lại hàng loạt (Batch Replay) từ hàng đợi DLQ" : req.Note.Trim();
 
@@ -515,13 +515,8 @@ public static class WebhookDlqEndpoints
     private static string ResolveSigningSecret() =>
         Environment.GetEnvironmentVariable("WEBHOOK_HMAC_SECRET") ?? DefaultSecretFallback;
 
-    private static string ResolveActor(HttpContext http, string? requestedActor)
-    {
-        if (!string.IsNullOrWhiteSpace(requestedActor)) return requestedActor.Trim();
-        return http.User?.Identity?.Name
-            ?? http.User?.FindFirst("email")?.Value
-            ?? "Thủ quỹ MiniPay";
-    }
+    // Nhật ký ghi người đang đăng nhập, không nhận tên do trình duyệt gửi.
+    private static string ResolveActor(HttpContext http) => EnterpriseFlowEndpoints.GetActorEmail(http.User);
 
     internal static string ComputeHmacSha256Hex(string payload, string secret)
     {

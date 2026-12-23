@@ -14,6 +14,8 @@ public static class MasterAndBiEndpoints
     public static void MapMasterAndBiEndpoints(this WebApplication app)
     {
         var g = app.MapGroup("/api/v1").RequireAuthorization();
+        // Tài khoản nhận tiền, kênh thu, biểu phí, lịch quyết toán: đổi là đổi đường đi của tiền.
+        var money = app.MapGroup("/api/v1").RequireMoneyRole();
         // Hồ sơ và khóa API của mọi đơn vị: chỉ Admin được sửa.
         var admin = app.MapGroup("/api/v1").RequireAuthorization(p => p.RequireAssertion(c => IsAdmin(c.User)));
 
@@ -163,7 +165,7 @@ public static class MasterAndBiEndpoints
             }
             return Results.Ok(Paginate(list, page, pageSize));
         });
-        g.MapPost("/masters/bank-accounts", async (BankAccount item, AppDbContext db, ITenantContext tc) =>
+        money.MapPost("/masters/bank-accounts", async (BankAccount item, AppDbContext db, ITenantContext tc) =>
         {
             item.Id = 0;
             item.OrgId = tc.OrgId;
@@ -172,7 +174,7 @@ public static class MasterAndBiEndpoints
             db.BankAccounts.Add(item); await db.SaveChangesAsync();
             return Results.Ok(item);
         });
-        g.MapPut("/masters/bank-accounts/{id:long}", async (long id, BankAccount dto, AppDbContext db, ITenantContext tc) =>
+        money.MapPut("/masters/bank-accounts/{id:long}", async (long id, BankAccount dto, AppDbContext db, ITenantContext tc) =>
         {
             var e = await db.BankAccounts.FirstOrDefaultAsync(x => x.Id == id && (x.OrgId == tc.OrgId || x.OrgId == null));
             if (e is null) return Results.NotFound();
@@ -182,7 +184,7 @@ public static class MasterAndBiEndpoints
             e.VerificationStatus = dto.VerificationStatus; e.IsDefault = dto.IsDefault; e.IsActive = dto.IsActive; e.UpdatedAt = DateTime.Now;
             await db.SaveChangesAsync(); return Results.Ok(e);
         });
-        g.MapDelete("/masters/bank-accounts/{id:long}", async (long id, AppDbContext db, ITenantContext tc) =>
+        money.MapDelete("/masters/bank-accounts/{id:long}", async (long id, AppDbContext db, ITenantContext tc) =>
         {
             var e = await db.BankAccounts.FirstOrDefaultAsync(x => x.Id == id && (x.OrgId == tc.OrgId || x.OrgId == null));
             if (e is null) return Results.NotFound();
@@ -221,7 +223,7 @@ public static class MasterAndBiEndpoints
             }
             return Results.Ok(Paginate(list, page, pageSize));
         });
-        g.MapPost("/masters/channels", async (PaymentChannelConfig item, AppDbContext db, ITenantContext tc) =>
+        money.MapPost("/masters/channels", async (PaymentChannelConfig item, AppDbContext db, ITenantContext tc) =>
         {
             item.Id = 0;
             item.OrgId = tc.OrgId;
@@ -230,7 +232,7 @@ public static class MasterAndBiEndpoints
             db.PaymentChannelConfigs.Add(item); await db.SaveChangesAsync();
             return Results.Ok(item);
         });
-        g.MapPut("/masters/channels/{id:long}", async (long id, PaymentChannelConfigUpdateDto dto, AppDbContext db, ITenantContext tc) =>
+        money.MapPut("/masters/channels/{id:long}", async (long id, PaymentChannelConfigUpdateDto dto, AppDbContext db, ITenantContext tc) =>
         {
             var e = await db.PaymentChannelConfigs.FirstOrDefaultAsync(x => x.Id == id && (x.OrgId == tc.OrgId || x.OrgId == null));
             if (e is null) return Results.NotFound();
@@ -250,7 +252,7 @@ public static class MasterAndBiEndpoints
             if (dto.IsActive.HasValue) e.IsActive = dto.IsActive.Value;
             await db.SaveChangesAsync(); return Results.Ok(e);
         });
-        g.MapDelete("/masters/channels/{id:long}", async (long id, AppDbContext db, ITenantContext tc) =>
+        money.MapDelete("/masters/channels/{id:long}", async (long id, AppDbContext db, ITenantContext tc) =>
         {
             var e = await db.PaymentChannelConfigs.FirstOrDefaultAsync(x => x.Id == id && (x.OrgId == tc.OrgId || x.OrgId == null));
             if (e is null) return Results.NotFound();
@@ -289,7 +291,7 @@ public static class MasterAndBiEndpoints
             }
             return Results.Ok(Paginate(list, page, pageSize));
         });
-        g.MapPost("/masters/fee-schedules", async (FeeSchedule item, AppDbContext db, ITenantContext tc) =>
+        money.MapPost("/masters/fee-schedules", async (FeeSchedule item, AppDbContext db, ITenantContext tc) =>
         {
             item.Id = 0;
             item.OrgId = tc.OrgId;
@@ -297,7 +299,7 @@ public static class MasterAndBiEndpoints
             db.FeeSchedules.Add(item); await db.SaveChangesAsync();
             return Results.Ok(item);
         });
-        g.MapPut("/masters/fee-schedules/{id:long}", async (long id, FeeScheduleUpdateDto dto, AppDbContext db, ITenantContext tc) =>
+        money.MapPut("/masters/fee-schedules/{id:long}", async (long id, FeeScheduleUpdateDto dto, AppDbContext db, ITenantContext tc) =>
         {
             var e = await db.FeeSchedules.FirstOrDefaultAsync(x => x.Id == id && (x.OrgId == tc.OrgId || x.OrgId == null));
             if (e is null) return Results.NotFound();
@@ -317,7 +319,7 @@ public static class MasterAndBiEndpoints
             if (dto.IsActive.HasValue) e.IsActive = dto.IsActive.Value;
             await db.SaveChangesAsync(); return Results.Ok(e);
         });
-        g.MapDelete("/masters/fee-schedules/{id:long}", async (long id, AppDbContext db, ITenantContext tc) =>
+        money.MapDelete("/masters/fee-schedules/{id:long}", async (long id, AppDbContext db, ITenantContext tc) =>
         {
             var e = await db.FeeSchedules.FirstOrDefaultAsync(x => x.Id == id && (x.OrgId == tc.OrgId || x.OrgId == null));
             if (e is null) return Results.NotFound();
@@ -352,13 +354,13 @@ public static class MasterAndBiEndpoints
                 list = list.Where(s => s.ScheduleCode.Contains(q.Trim(), StringComparison.OrdinalIgnoreCase) || s.ScheduleName.Contains(q.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
             return Results.Ok(Paginate(list, page, pageSize));
         });
-        g.MapPost("/masters/settlement-schedules", async (SettlementSchedule item, AppDbContext db) =>
+        money.MapPost("/masters/settlement-schedules", async (SettlementSchedule item, AppDbContext db) =>
         {
             item.Id = 0;
             if (string.IsNullOrWhiteSpace(item.ScheduleCode)) item.ScheduleCode = $"STL-{Random.Shared.Next(100, 999)}";
             db.SettlementSchedules.Add(item); await db.SaveChangesAsync(); return Results.Ok(item);
         });
-        g.MapPut("/masters/settlement-schedules/{id:long}", async (long id, SettlementScheduleUpdateDto dto, AppDbContext db) =>
+        money.MapPut("/masters/settlement-schedules/{id:long}", async (long id, SettlementScheduleUpdateDto dto, AppDbContext db) =>
         {
             var e = await db.SettlementSchedules.FirstOrDefaultAsync(x => x.Id == id);
             if (e is null) return Results.NotFound();
@@ -375,7 +377,7 @@ public static class MasterAndBiEndpoints
             if (dto.IsActive.HasValue) e.IsActive = dto.IsActive.Value;
             await db.SaveChangesAsync(); return Results.Ok(e);
         });
-        g.MapDelete("/masters/settlement-schedules/{id:long}", async (long id, AppDbContext db) =>
+        money.MapDelete("/masters/settlement-schedules/{id:long}", async (long id, AppDbContext db) =>
         {
             var e = await db.SettlementSchedules.FirstOrDefaultAsync(x => x.Id == id);
             if (e is null) return Results.NotFound();

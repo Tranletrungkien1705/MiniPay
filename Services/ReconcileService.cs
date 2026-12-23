@@ -203,7 +203,7 @@ public sealed class ReconcileService(AppDbContext db)
     }
 
     public async Task<(bool ok, string msg, ReconcileBatch? batch)> ResolveDiscrepancyAsync(
-        long batchId, long detailId, Guid orgId, string? note, string? resolutionAction = null, string? resolvedBy = null)
+        long batchId, long detailId, Guid orgId, string? note, string? resolutionAction, string resolvedBy)
     {
         using var tx = await db.Database.BeginTransactionAsync();
         var batch = await db.ReconcileBatches
@@ -218,7 +218,7 @@ public sealed class ReconcileService(AppDbContext db)
         detail.MatchStatus = MatchStatus.Matched;
         detail.MatchedAt = DateTime.Now;
         detail.ResolutionAction = string.IsNullOrWhiteSpace(resolutionAction) ? "FeeAdjustment" : resolutionAction.Trim();
-        detail.ResolvedBy = string.IsNullOrWhiteSpace(resolvedBy) ? "accountant@minipay.vn" : resolvedBy.Trim();
+        detail.ResolvedBy = resolvedBy;
         detail.ResolvedAt = DateTime.Now;
         detail.DiscrepancyReason = string.IsNullOrWhiteSpace(note)
             ? $"Đã xác nhận xử lý ({detail.ResolutionAction})."

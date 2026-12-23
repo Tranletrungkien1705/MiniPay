@@ -11,6 +11,7 @@ public static class EnterpriseFlowEndpoints
     public static void MapEnterpriseFlowEndpoints(this WebApplication app)
     {
         var g = app.MapGroup("/api/v1").RequireAuthorization();
+        var money = app.MapGroup("/api/v1").RequireMoneyRole();
 
         // ===== 1. PAYMENTS STATE MACHINE =====
         g.MapGet("/payments", async (
@@ -53,8 +54,11 @@ public static class EnterpriseFlowEndpoints
             return Results.Ok(new { items, totalCount, page, pageSize, totalPages });
         });
 
+        // Màn hình dùng để ghi rõ cổng nào chưa cấu hình
+        g.MapGet("/payments/gateways", (VnPayService vnp, MomoService momo) => Results.Ok(new { vnpay = vnp.Configured, momo = momo.Configured }));
+
         g.MapPost("/payments", async (
-            CreatePaymentV1Dto dto, VnPayService vnp, AppDbContext db, ITenantContext tc, HttpContext ctx) =>
+            CreatePaymentV1Dto dto, VnPayService vnp, MomoService momo, AppDbContext db, ITenantContext tc, HttpContext ctx) =>
         {
             if (dto.Amount <= 0) return Results.BadRequest(new { error = "Số tiền thanh toán phải > 0 VND." });
 
@@ -75,6 +79,8 @@ public static class EnterpriseFlowEndpoints
             }
 
             var provider = string.IsNullOrWhiteSpace(dto.Provider) ? "vietqr" : dto.Provider.Trim().ToLowerInvariant();
+            if (provider == "vnpay" && !vnp.Configured) return Results.BadRequest(new { error = VnPayService.NotConfigured });
+            if (provider == "momo" && !momo.Configured) return Results.BadRequest(new { error = MomoService.NotConfigured });
             var txnRef = $"TXN-{DateTime.Now:yyyyMMddHHmmss}-{Random.Shared.Next(100, 999)}";
             var orderId = string.IsNullOrWhiteSpace(dto.OrderId) ? $"ORD-{DateTime.Now:HHmmss}" : dto.OrderId.Trim();
             var orderInfo = string.IsNullOrWhiteSpace(dto.OrderInfo) ? $"Thanh toan don {orderId}" : dto.OrderInfo.Trim();
@@ -108,7 +114,7 @@ public static class EnterpriseFlowEndpoints
             await db.SaveChangesAsync();
 
             var baseUrl = $"{ctx.Request.Scheme}://{ctx.Request.Host}";
-            var payUrl = vnp.BuildPaymentUrl(txnRef, dto.Amount, orderInfo, "127.0.0.1", $"{baseUrl}/api/pay/return", bankCode);
+            var payUrl = !vnp.Configured ? null : vnp.BuildPaymentUrl(txnRef, dto.Amount, orderInfo, "127.0.0.1", $"{baseUrl}/api/pay/return", bankCode);
 
             return Results.Ok(new
             {
@@ -233,7 +239,7 @@ public static class EnterpriseFlowEndpoints
             });
         });
 
-        g.MapPost("/payments/{id:long}/authorize", async (long id, AppDbContext db, ITenantContext tc, ClaimsPrincipal user) =>
+        money.MapPost("/payments/{id:long}/authorize", async (long id, AppDbContext db, ITenantContext tc, ClaimsPrincipal user) =>
         {
             var p = await db.Payments.FirstOrDefaultAsync(x => x.Id == id && x.OrgId == tc.OrgId);
             if (p is null) return Results.NotFound(new { error = $"Không tìm thấy giao dịch #{id}." });
@@ -247,7 +253,7 @@ public static class EnterpriseFlowEndpoints
             return Results.Ok(new { p.Id, p.TxnRef, status = p.Status.ToString(), p.AuthorizedAt, msg = "Đã chuyển trạng thái Ủy quyền (Authorized)." });
         });
 
-        g.MapPost("/payments/{id:long}/capture", async (long id, CaptureDto? dto, AppDbContext db, ITenantContext tc, ClaimsPrincipal user) =>
+        money.MapPost("/payments/{id:long}/capture", async (long id, CaptureDto? dto, AppDbContext db, ITenantContext tc, ClaimsPrincipal user) =>
         {
             var p = await db.Payments.FirstOrDefaultAsync(x => x.Id == id && x.OrgId == tc.OrgId);
             if (p is null) return Results.NotFound(new { error = $"Không tìm thấy giao dịch #{id}." });
@@ -266,7 +272,7 @@ public static class EnterpriseFlowEndpoints
             return Results.Ok(new { p.Id, p.TxnRef, status = p.Status.ToString(), p.PaidAt, p.VnpTransactionNo, p.NetAmount, msg = "Đã Capture / Xác nhận thu tiền thành công." });
         });
 
-        g.MapPost("/payments/{id:long}/cancel", async (long id, AppDbContext db, ITenantContext tc, ClaimsPrincipal user) =>
+        money.MapPost("/payments/{id:long}/cancel", async (long id, AppDbContext db, ITenantContext tc, ClaimsPrincipal user) =>
         {
             var p = await db.Payments.FirstOrDefaultAsync(x => x.Id == id && x.OrgId == tc.OrgId);
             if (p is null) return Results.NotFound(new { error = $"Không tìm thấy giao dịch #{id}." });
@@ -279,7 +285,7 @@ public static class EnterpriseFlowEndpoints
             return Results.Ok(new { p.Id, p.TxnRef, status = p.Status.ToString(), msg = "Đã hủy yêu cầu thanh toán." });
         });
 
-        g.MapPost("/payments/{id:long}/settle-to-bank", async (long id, AppDbContext db, ITenantContext tc, ClaimsPrincipal user) =>
+        money.MapPost("/payments/{id:long}/settle-to-bank", async (long id, AppDbContext db, ITenantContext tc, ClaimsPrincipal user) =>
         {
             var p = await db.Payments.FirstOrDefaultAsync(x => x.Id == id && x.OrgId == tc.OrgId);
             if (p is null) return Results.NotFound(new { error = $"Không tìm thấy giao dịch #{id}." });
@@ -335,7 +341,7 @@ public static class EnterpriseFlowEndpoints
             };
         });
 
-        g.MapPost("/refunds", async (CreateRefundDto dto, AppDbContext db, ITenantContext tc, ClaimsPrincipal user) =>
+        money.MapPost("/refunds", async (CreateRefundDto dto, AppDbContext db, ITenantContext tc, ClaimsPrincipal user) =>
         {
             var p = await db.Payments.FirstOrDefaultAsync(x => x.Id == dto.PaymentIntentId && x.OrgId == tc.OrgId);
             if (p is null) return Results.NotFound(new { error = "Không tìm thấy giao dịch gốc." });
@@ -351,7 +357,7 @@ public static class EnterpriseFlowEndpoints
                 return Results.BadRequest(new { error = $"Số tiền hoàn không hợp lệ. Tối đa có thể hoàn: {remaining:N0} đ." });
 
             var refundType = reqAmount < p.Amount ? "Partial" : "Full";
-            var actor = GetActorEmail(user, "operator@minipay.vn");
+            var actor = GetActorEmail(user);
             var rf = new RefundRequest
             {
                 OrgId = tc.OrgId,
@@ -375,14 +381,14 @@ public static class EnterpriseFlowEndpoints
             return Results.Ok(new { rf.Id, rf.RefundCode, status = rf.Status.ToString(), rf.Amount, rf.RefundType, msg = "Đã tạo yêu cầu hoàn tiền (Chờ duyệt Checker)." });
         });
 
-        g.MapPost("/refunds/{id:long}/approve", async (long id, AppDbContext db, ITenantContext tc, ClaimsPrincipal user) =>
+        money.MapPost("/refunds/{id:long}/approve", async (long id, AppDbContext db, ITenantContext tc, ClaimsPrincipal user) =>
         {
             var rf = await db.RefundRequests.FirstOrDefaultAsync(x => x.Id == id && x.OrgId == tc.OrgId);
             if (rf is null) return Results.NotFound(new { error = "Không tìm thấy yêu cầu hoàn tiền." });
             if (rf.Status != RefundStatus.Requested)
                 return Results.BadRequest(new { error = $"Chỉ duyệt được yêu cầu ở trạng thái Requested (hiện tại: {rf.Status})." });
 
-            var checker = GetActorEmail(user, "approver@minipay.vn");
+            var checker = GetActorEmail(user);
             if (string.Equals(checker, rf.MakerUser, StringComparison.OrdinalIgnoreCase))
                 return Results.BadRequest(new { error = "Người lập yêu cầu không được tự duyệt. Cần một người khác duyệt." });
             rf.Status = RefundStatus.Approved;
@@ -393,7 +399,7 @@ public static class EnterpriseFlowEndpoints
             return Results.Ok(new { rf.Id, rf.RefundCode, status = rf.Status.ToString(), rf.ApprovedAt, msg = "Đã duyệt yêu cầu hoàn tiền (Approved)." });
         });
 
-        g.MapPost("/refunds/{id:long}/execute", async (long id, AppDbContext db, ITenantContext tc, ClaimsPrincipal user) =>
+        money.MapPost("/refunds/{id:long}/execute", async (long id, AppDbContext db, ITenantContext tc, ClaimsPrincipal user) =>
         {
             using var tx = await db.Database.BeginTransactionAsync();
             var rf = await db.RefundRequests.FirstOrDefaultAsync(x => x.Id == id && x.OrgId == tc.OrgId);
@@ -424,7 +430,7 @@ public static class EnterpriseFlowEndpoints
             return Results.Ok(new { rf.Id, rf.RefundCode, status = rf.Status.ToString(), paymentStatus = p.Status.ToString(), rf.GatewayRefundRef, msg = "Đã thực thi hoàn tiền thành công." });
         });
 
-        g.MapPost("/refunds/{id:long}/reject", async (long id, RejectDto? dto, AppDbContext db, ITenantContext tc, ClaimsPrincipal user) =>
+        money.MapPost("/refunds/{id:long}/reject", async (long id, RejectDto? dto, AppDbContext db, ITenantContext tc, ClaimsPrincipal user) =>
         {
             var rf = await db.RefundRequests.FirstOrDefaultAsync(x => x.Id == id && x.OrgId == tc.OrgId);
             if (rf is null) return Results.NotFound(new { error = "Không tìm thấy yêu cầu hoàn tiền." });
@@ -433,7 +439,7 @@ public static class EnterpriseFlowEndpoints
 
             rf.Status = RefundStatus.Rejected;
             rf.FailureReason = string.IsNullOrWhiteSpace(dto?.Reason) ? "Từ chối bởi bộ phận phê duyệt" : dto!.Reason!.Trim();
-            rf.CheckerUser = GetActorEmail(user, "approver@minipay.vn");
+            rf.CheckerUser = GetActorEmail(user);
             await WriteAuditAsync(db, tc.OrgId, user, "RejectRefund", "RefundRequest", rf.RefundCode, rf.FailureReason);
             await db.SaveChangesAsync();
             return Results.Ok(new { rf.Id, rf.RefundCode, status = rf.Status.ToString(), msg = "Đã từ chối yêu cầu hoàn tiền." });
@@ -498,7 +504,7 @@ public static class EnterpriseFlowEndpoints
             }), page, pageSize));
         });
 
-        g.MapPost("/chargebacks", async (CreateChargebackDto dto, AppDbContext db, ITenantContext tc, ClaimsPrincipal user) =>
+        money.MapPost("/chargebacks", async (CreateChargebackDto dto, AppDbContext db, ITenantContext tc, ClaimsPrincipal user) =>
         {
             var p = await db.Payments.FirstOrDefaultAsync(x => x.Id == dto.PaymentIntentId && x.OrgId == tc.OrgId);
             if (p is null) return Results.NotFound(new { error = "Không tìm thấy giao dịch gốc." });
@@ -532,7 +538,7 @@ public static class EnterpriseFlowEndpoints
             return Results.Ok(new { cb.Id, cb.CaseCode, status = cb.Status.ToString(), msg = "Đã mở hồ sơ khiếu nại & tạm giữ DisputeHold." });
         });
 
-        g.MapPost("/chargebacks/{id:long}/submit-evidence", async (long id, SubmitEvidenceDto dto, AppDbContext db, ITenantContext tc, ClaimsPrincipal user) =>
+        money.MapPost("/chargebacks/{id:long}/submit-evidence", async (long id, SubmitEvidenceDto dto, AppDbContext db, ITenantContext tc, ClaimsPrincipal user) =>
         {
             var cb = await db.ChargebackCases.FirstOrDefaultAsync(x => x.Id == id && x.OrgId == tc.OrgId);
             if (cb is null) return Results.NotFound(new { error = "Không tìm thấy hồ sơ tranh chấp." });
@@ -546,7 +552,7 @@ public static class EnterpriseFlowEndpoints
             return Results.Ok(new { cb.Id, cb.CaseCode, status = cb.Status.ToString(), msg = "Đã nộp chứng từ kháng cáo (SubmittedToIssuer)." });
         });
 
-        g.MapPost("/chargebacks/{id:long}/resolve", async (long id, ResolveChargebackDto dto, AppDbContext db, ITenantContext tc, ClaimsPrincipal user) =>
+        money.MapPost("/chargebacks/{id:long}/resolve", async (long id, ResolveChargebackDto dto, AppDbContext db, ITenantContext tc, ClaimsPrincipal user) =>
         {
             var cb = await db.ChargebackCases.FirstOrDefaultAsync(x => x.Id == id && x.OrgId == tc.OrgId);
             if (cb is null) return Results.NotFound(new { error = "Không tìm thấy hồ sơ tranh chấp." });
@@ -610,7 +616,7 @@ public static class EnterpriseFlowEndpoints
         });
 
         // ===== 4. RECONCILE V2 (FILE UPLOAD & RESOLUTION ACTION) =====
-        g.MapPost("/reconcile/upload-statement", async (HttpRequest req, ReconcileService recService, ITenantContext tc) =>
+        money.MapPost("/reconcile/upload-statement", async (HttpRequest req, ReconcileService recService, ITenantContext tc) =>
         {
             if (!req.HasFormContentType) return Results.BadRequest(new { error = "Cần gửi multipart/form-data kèm file .xlsx hoặc .csv." });
             var form = await req.ReadFormAsync();
@@ -631,16 +637,16 @@ public static class EnterpriseFlowEndpoints
             return Results.Ok(new { batch.Id, batch.BatchCode, batch.TotalRecords, batch.MatchedCount, batch.MismatchedCount, batch.UnmatchedCount, status = batch.Status.ToString() });
         });
 
-        g.MapPost("/reconcile/batches/{id:long}/details/{detailId:long}/resolve", async (
+        money.MapPost("/reconcile/batches/{id:long}/details/{detailId:long}/resolve", async (
             long id, long detailId, ResolveV2Dto? dto, ReconcileService recService, ITenantContext tc, ClaimsPrincipal user) =>
         {
-            var actor = GetActorEmail(user, "accountant@minipay.vn");
+            var actor = GetActorEmail(user);
             var (ok, msg, batch) = await recService.ResolveDiscrepancyAsync(id, detailId, tc.OrgId, dto?.Note, dto?.ResolutionAction, actor);
             if (!ok) return Results.BadRequest(new { error = msg });
             return Results.Ok(new { ok, msg, batchStatus = batch!.Status.ToString(), batch.MatchedCount, batch.MismatchedCount, batch.UnmatchedCount, batch.MatchedAmount });
         });
 
-        g.MapPost("/reconcile/batches/{id:long}/approve", async (
+        money.MapPost("/reconcile/batches/{id:long}/approve", async (
             long id, AppDbContext db, ITenantContext tc, ClaimsPrincipal user) =>
         {
             var batch = await db.ReconcileBatches.Include(b => b.Details)
@@ -649,7 +655,7 @@ public static class EnterpriseFlowEndpoints
             if (batch.MismatchedCount > 0 || batch.UnmatchedCount > 0)
                 return Results.BadRequest(new { error = $"Còn {batch.MismatchedCount + batch.UnmatchedCount} dòng sai lệch chưa xử lý, chưa thể phê duyệt Maker-Checker." });
 
-            var checker = GetActorEmail(user, "approver@minipay.vn");
+            var checker = GetActorEmail(user);
             batch.ApprovedBy = checker;
             batch.ApprovedAt = DateTime.Now;
             batch.Status = ReconcileStatus.Completed;
@@ -799,7 +805,7 @@ public static class EnterpriseFlowEndpoints
             });
         });
 
-        g.MapPost("/settlements/generate", async (AppDbContext db, ITenantContext tc, ClaimsPrincipal user) =>
+        money.MapPost("/settlements/generate", async (AppDbContext db, ITenantContext tc, ClaimsPrincipal user) =>
         {
             var eligible = await db.Payments.Where(p => p.OrgId == tc.OrgId && (p.Status == PayStatus.Paid || p.Status == PayStatus.PartiallyRefunded) && p.SettlementBatchId == null).ToListAsync();
             if (eligible.Count == 0)
@@ -830,7 +836,7 @@ public static class EnterpriseFlowEndpoints
                 RefundDeducted = refunded,
                 NetPayoutAmount = net,
                 Status = SettlementBatchStatus.PendingReview,
-                MakerUser = GetActorEmail(user, "accountant@minipay.vn"),
+                MakerUser = GetActorEmail(user),
                 CreatedAt = DateTime.Now
             };
             await using var tx = await db.Database.BeginTransactionAsync();
@@ -845,14 +851,14 @@ public static class EnterpriseFlowEndpoints
             return Results.Ok(new { batch.Id, batch.SettlementCode, batch.TxCount, batch.GrossAmount, batch.NetPayoutAmount, status = batch.Status.ToString(), msg = $"Đã tạo kỳ quyết toán {batch.SettlementCode} ({eligible.Count} GD)." });
         });
 
-        g.MapPost("/settlements/{id:long}/approve", async (long id, AppDbContext db, ITenantContext tc, ClaimsPrincipal user) =>
+        money.MapPost("/settlements/{id:long}/approve", async (long id, AppDbContext db, ITenantContext tc, ClaimsPrincipal user) =>
         {
             var batch = await db.SettlementBatches.FirstOrDefaultAsync(s => s.Id == id && s.OrgId == tc.OrgId);
             if (batch is null) return Results.NotFound(new { error = "Không tìm thấy kỳ quyết toán." });
             if (batch.Status is not (SettlementBatchStatus.PendingReview or SettlementBatchStatus.Open or SettlementBatchStatus.CutOffLocked))
                 return Results.BadRequest(new { error = $"Không thể duyệt kỳ quyết toán ở trạng thái {batch.Status}." });
 
-            var checker = GetActorEmail(user, "approver@minipay.vn");
+            var checker = GetActorEmail(user);
             if (string.Equals(checker, batch.MakerUser, StringComparison.OrdinalIgnoreCase))
                 return Results.BadRequest(new { error = "Người lập kỳ quyết toán không được tự duyệt. Cần một người khác duyệt." });
             batch.Status = SettlementBatchStatus.Approved;
@@ -863,7 +869,7 @@ public static class EnterpriseFlowEndpoints
             return Results.Ok(new { batch.Id, batch.SettlementCode, status = batch.Status.ToString(), msg = "Đã duyệt kỳ quyết toán (Approved)." });
         });
 
-        g.MapPost("/settlements/{id:long}/payout", async (long id, AppDbContext db, ITenantContext tc, ClaimsPrincipal user) =>
+        money.MapPost("/settlements/{id:long}/payout", async (long id, AppDbContext db, ITenantContext tc, ClaimsPrincipal user) =>
         {
             using var tx = await db.Database.BeginTransactionAsync();
             var batch = await db.SettlementBatches.FirstOrDefaultAsync(s => s.Id == id && s.OrgId == tc.OrgId);
@@ -893,7 +899,7 @@ public static class EnterpriseFlowEndpoints
             var remaining = batch.NetPayoutAmount;
             var chunkIndex = 1;
             PayoutOrder? firstOrder = null;
-            var actor = GetActorEmail(user, "approver@minipay.vn");
+            var actor = GetActorEmail(user);
 
             while (remaining > 0)
             {
@@ -1096,15 +1102,33 @@ public static class EnterpriseFlowEndpoints
         return new { items, totalCount, page, pageSize, totalPages };
     }
 
-    internal static string GetActorEmail(ClaimsPrincipal user, string fallback)
-        => user.FindFirst("email")?.Value ?? user.Identity?.Name ?? user.FindFirst("sub")?.Value ?? fallback;
+    /// <summary>Người thực hiện thật. Không có danh tính thì từ chối, không ghi tên mặc định vào sổ.</summary>
+    internal static string GetActorEmail(ClaimsPrincipal user)
+        => RealActor(user) ?? throw new UnauthorizedAccessException("Phiên đăng nhập không có danh tính người thực hiện.");
+
+    private static string? RealActor(ClaimsPrincipal user)
+        => new[] { user.FindFirst("email")?.Value, user.Identity?.Name, user.FindFirst("sub")?.Value }.FirstOrDefault(v => !string.IsNullOrWhiteSpace(v));
+
+    // Tên vai kế toán, thủ quỹ, đối soát trùng danh sách vai của trợ lý (PayCopilotTools).
+    private static readonly HashSet<string> MoneyRoles = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Admin", "SuperAdmin", "Manager", "QuanLy", "Quản lý", "Accountant", "KeToan", "Kế toán",
+        "Finance", "Treasury", "ThuQuy", "Reconciler", "DoiSoat"
+    };
+
+    internal static bool CanMoveMoney(ClaimsPrincipal user) =>
+        RealActor(user) is not null && user.Claims.Any(c => c.Type is "role" or ClaimTypes.Role && MoneyRoles.Contains(c.Value));
+
+    /// <summary>Lệnh chi, hoàn tiền, ghi sổ cái, đổi trạng thái giao dịch: chỉ Kế toán, Quản lý, Admin có danh tính thật.</summary>
+    internal static T RequireMoneyRole<T>(this T builder) where T : IEndpointConventionBuilder =>
+        builder.RequireAuthorization(p => p.RequireAssertion(c => CanMoveMoney(c.User)));
 
     internal static async Task WriteAuditAsync(AppDbContext db, Guid? orgId, ClaimsPrincipal user, string action, string entity, string entityId, string detail)
     {
         db.AuditLogs.Add(new AuditLog
         {
             OrgId = orgId,
-            UserEmail = GetActorEmail(user, "system@minipay.vn"),
+            UserEmail = GetActorEmail(user),
             Role = user.FindFirst("role")?.Value ?? "Operator",
             Action = action,
             EntityName = entity,

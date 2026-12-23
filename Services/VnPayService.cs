@@ -14,13 +14,16 @@ public sealed class VnPayService
     private readonly string _hashSecret;
     public string PayUrl { get; }
     private const string PublicTestSecret = "RAOEXHYVSDDIIENYWSLDIIZTANRPADBB"; // khóa thử nằm trong mã nguồn, ai cũng ký được
-    public bool UsesPublicSecret => _hashSecret == PublicTestSecret;
+    /// <summary>Có khóa riêng. Máy dev được dùng khóa thử; bản thật thì không ký, không nhận kết quả.</summary>
+    public bool Configured { get; }
+    public const string NotConfigured = "Cổng VNPay chưa cấu hình (thiếu VNP_HASHSECRET trên máy chủ).";
 
-    public VnPayService(IConfiguration cfg)
+    public VnPayService(IConfiguration cfg, IHostEnvironment env)
     {
         TmnCode = Environment.GetEnvironmentVariable("VNP_TMNCODE") ?? cfg["VNP_TMNCODE"] ?? "2QXUI4J4";
-        _hashSecret = Environment.GetEnvironmentVariable("VNP_HASHSECRET") ?? cfg["VNP_HASHSECRET"]
-            ?? PublicTestSecret;
+        var secret = Environment.GetEnvironmentVariable("VNP_HASHSECRET") ?? cfg["VNP_HASHSECRET"];
+        _hashSecret = string.IsNullOrWhiteSpace(secret) ? PublicTestSecret : secret.Trim();
+        Configured = _hashSecret != PublicTestSecret || env.IsDevelopment();
         PayUrl = Environment.GetEnvironmentVariable("VNP_PAYURL") ?? cfg["VNP_PAYURL"]
             ?? "https://sandbox.vnpayment.vn/paymentv2/vpcpay.html";
     }
@@ -50,6 +53,7 @@ public sealed class VnPayService
     /// <summary>Dựng URL chuyển hướng người dùng sang VNPay.</summary>
     public string BuildPaymentUrl(string txnRef, long amountVnd, string orderInfo, string ipAddr, string returnUrl, string? bankCode = null)
     {
+        if (!Configured) throw new InvalidOperationException(NotConfigured);
         var now = DateTime.Now;   // GMT+7 trên Render nếu TZ set; định dạng yyyyMMddHHmmss
         var p = new SortedDictionary<string, string>(StringComparer.Ordinal)
         {
@@ -84,7 +88,7 @@ public sealed class VnPayService
             if (kv.Key == "vnp_SecureHashType") continue;
             if (kv.Key.StartsWith("vnp_", StringComparison.Ordinal)) p[kv.Key] = kv.Value;
         }
-        if (string.IsNullOrEmpty(secureHash)) return false;
+        if (!Configured || string.IsNullOrEmpty(secureHash)) return false;
         var expected = Sign(BuildData(p));
         return string.Equals(expected, secureHash, StringComparison.OrdinalIgnoreCase);
     }

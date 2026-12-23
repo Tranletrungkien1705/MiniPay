@@ -55,7 +55,7 @@ public class PayAndReconcileTests
 
             foreach (var d in batch.Details.Where(x => x.MatchStatus != MatchStatus.Matched).ToList())
             {
-                var (ok, _, _) = await svc.ResolveDiscrepancyAsync(batch.Id, d.Id, org, "Xác nhận kế toán");
+                var (ok, _, _) = await svc.ResolveDiscrepancyAsync(batch.Id, d.Id, org, "Xác nhận kế toán", null, "ketoan@minipay.vn");
                 Assert.True(ok);
             }
 

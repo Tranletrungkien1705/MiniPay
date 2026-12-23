@@ -15,6 +15,7 @@ public static class Wave23Endpoints
     public static void MapWave23Endpoints(this WebApplication app)
     {
         var g = app.MapGroup("/api/v1").RequireAuthorization();
+        var money = app.MapGroup("/api/v1").RequireMoneyRole();
 
         // ===== 1. SPLIT PAYOUT / MARKETPLACE DISBURSEMENT =====
         g.MapGet("/split-payouts/rules", async (AppDbContext db, ITenantContext tc, string? q, int page = 1, int pageSize = 15) =>
@@ -31,7 +32,7 @@ public static class Wave23Endpoints
             return Results.Ok(Paginate(list, page, pageSize));
         });
 
-        g.MapPost("/split-payouts/rules", async (SplitPayoutRule dto, AppDbContext db, ITenantContext tc, ClaimsPrincipal user) =>
+        money.MapPost("/split-payouts/rules", async (SplitPayoutRule dto, AppDbContext db, ITenantContext tc, ClaimsPrincipal user) =>
         {
             if (string.IsNullOrWhiteSpace(dto.RuleName) || string.IsNullOrWhiteSpace(dto.PartnerName))
                 return Results.BadRequest(new { error = "Cần nhập Tên quy tắc và Tên đối tác nhận chia tiền." });
@@ -50,7 +51,7 @@ public static class Wave23Endpoints
             return Results.Ok(dto);
         });
 
-        g.MapDelete("/split-payouts/rules/{id:long}", async (long id, AppDbContext db, ITenantContext tc) =>
+        money.MapDelete("/split-payouts/rules/{id:long}", async (long id, AppDbContext db, ITenantContext tc) =>
         {
             var r = await db.SplitPayoutRules.FirstOrDefaultAsync(x => x.Id == id && x.OrgId == tc.OrgId);
             if (r is null) return Results.NotFound();
@@ -74,7 +75,7 @@ public static class Wave23Endpoints
             return Results.Ok(Paginate(list, page, pageSize));
         });
 
-        g.MapPost("/split-payouts/calculate-and-disburse", async (SplitDisburseDto dto, AppDbContext db, ITenantContext tc, ClaimsPrincipal user) =>
+        money.MapPost("/split-payouts/calculate-and-disburse", async (SplitDisburseDto dto, AppDbContext db, ITenantContext tc, ClaimsPrincipal user) =>
         {
             var rule = await db.SplitPayoutRules.FirstOrDefaultAsync(r => r.OrgId == tc.OrgId && r.RuleCode == dto.RuleCode && r.IsActive);
             if (rule is null) return Results.NotFound(new { error = $"Không tìm thấy quy tắc chia tiền {dto.RuleCode}." });
@@ -84,13 +85,26 @@ public static class Wave23Endpoints
             var partnerAmt = (long)Math.Round(dto.GrossAmount * rule.PartnerSharePct / 100m, MidpointRounding.AwayFromZero);
             var primaryAmt = Math.Max(0, dto.GrossAmount - platformFee - partnerAmt);
 
-            var actor = GetActorEmail(user, "accountant@minipay.vn");
+            var actor = GetActorEmail(user);
+            var sourceRef = dto.SourceRefCode?.Trim() ?? "";
             var code = $"SPB-{DateTime.Now:yyyyMMdd}-{Random.Shared.Next(100, 999)}";
             long? primaryPoId = null;
             long? partnerPoId = null;
 
+            await using var tx = await db.Database.BeginTransactionAsync();
             if (dto.ExecuteNow)
             {
+                if (sourceRef.Length == 0)
+                    return Results.BadRequest(new { error = "Cần mã chứng từ nguồn để giải ngân (mỗi chứng từ chỉ chi một lần)." });
+                var paid = await db.SplitDisbursements.AsNoTracking()
+                    .FirstOrDefaultAsync(x => x.OrgId == tc.OrgId && x.SourceRefCode == sourceRef && x.Status == "Disbursed");
+                if (paid is not null)
+                    return paid.RuleCode == rule.RuleCode && paid.GrossAmount == dto.GrossAmount
+                        ? Results.Ok(new { item = paid, duplicate = true, msg = $"Chứng từ {sourceRef} đã giải ngân ở lô {paid.SplitBatchCode}, không chi thêm." })
+                        : Results.Conflict(new { error = $"Chứng từ {sourceRef} đã giải ngân ở lô {paid.SplitBatchCode}. Không thể chi lần hai." });
+                // Mã lô sinh từ chứng từ: hai lệnh cùng lúc va vào khóa duy nhất của SplitBatchCode, lệnh sau nhận 409.
+                code = $"SPB-{Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{tc.OrgId:N}|{sourceRef}")))[..16]}";
+
                 var bankAcc = await db.BankAccounts.Where(a => a.OrgId == tc.OrgId && a.Purpose == "Payout" && a.IsActive)
                     .OrderByDescending(a => a.IsDefault).FirstOrDefaultAsync();
                 if (bankAcc is null || string.IsNullOrWhiteSpace(bankAcc.AccountNumber))
@@ -155,7 +169,7 @@ public static class Wave23Endpoints
                 SplitBatchCode = code,
                 RuleCode = rule.RuleCode,
                 SourceRefType = string.IsNullOrWhiteSpace(dto.SourceRefType) ? "PaymentIntent" : dto.SourceRefType!,
-                SourceRefCode = string.IsNullOrWhiteSpace(dto.SourceRefCode) ? $"TXN-{DateTime.Now:HHmmss}" : dto.SourceRefCode!,
+                SourceRefCode = sourceRef.Length == 0 ? $"TXN-{DateTime.Now:HHmmss}" : sourceRef,
                 GrossAmount = dto.GrossAmount,
                 PlatformFeeAmount = platformFee,
                 PrimaryMerchantAmount = primaryAmt,
@@ -171,6 +185,7 @@ public static class Wave23Endpoints
             db.SplitDisbursements.Add(item);
             await WriteAuditAsync(db, tc.OrgId, user, "SplitDisburse", "SplitDisbursement", code, $"Chia {dto.GrossAmount:N0}đ -> Merchant {primaryAmt:N0}đ / Đối tác {partnerAmt:N0}đ / Phí {platformFee:N0}đ");
             await db.SaveChangesAsync();
+            await tx.CommitAsync();
 
             return Results.Ok(new
             {
@@ -247,13 +262,13 @@ public static class Wave23Endpoints
             });
         });
 
-        g.MapPost("/escrow/reserves/{id:long}/release", async (long id, AppDbContext db, ITenantContext tc, ClaimsPrincipal user) =>
+        money.MapPost("/escrow/reserves/{id:long}/release", async (long id, AppDbContext db, ITenantContext tc, ClaimsPrincipal user) =>
         {
             var hold = await db.RollingReserveHolds.FirstOrDefaultAsync(x => x.Id == id && x.OrgId == tc.OrgId);
             if (hold is null) return Results.NotFound(new { error = "Không tìm thấy khoản ký quỹ." });
             if (hold.Status == "Released") return Results.BadRequest(new { error = "Khoản ký quỹ này đã được giải tỏa trước đó." });
 
-            var actor = GetActorEmail(user, "approver@minipay.vn");
+            var actor = GetActorEmail(user);
             var jrn = $"JRN-REL-{DateTime.Now:yyyyMMddHHmm}";
             hold.Status = "Released";
             hold.ReleasedAt = DateTime.Now;
@@ -268,7 +283,7 @@ public static class Wave23Endpoints
             return Results.Ok(new { hold, msg = $"Đã giải tỏa {hold.HoldAmount:N0} đ từ Rolling Reserve về Số dư Khả dụng." });
         });
 
-        g.MapPost("/escrow/reserves/release-matured", async (AppDbContext db, ITenantContext tc, ClaimsPrincipal user) =>
+        money.MapPost("/escrow/reserves/release-matured", async (AppDbContext db, ITenantContext tc, ClaimsPrincipal user) =>
         {
             var matured = await db.RollingReserveHolds
                 .Where(x => x.OrgId == tc.OrgId && x.Status != "Released" && x.ReleaseDueAt <= DateTime.Now)
@@ -276,7 +291,7 @@ public static class Wave23Endpoints
             if (matured.Count == 0)
                 return Results.Ok(new { releasedCount = 0, releasedAmount = 0L, msg = "Không có khoản ký quỹ đáo hạn nào cần giải tỏa." });
 
-            var actor = GetActorEmail(user, "approver@minipay.vn");
+            var actor = GetActorEmail(user);
             long total = 0;
             foreach (var h in matured)
             {
@@ -294,7 +309,7 @@ public static class Wave23Endpoints
             return Results.Ok(new { releasedCount = matured.Count, releasedAmount = total, msg = $"Đã giải tỏa {matured.Count} khoản ký quỹ đáo hạn ({total:N0} đ)." });
         });
 
-        g.MapPost("/escrow/reconcile-statement", async (EscrowReconcileDto dto, AppDbContext db, ITenantContext tc, ClaimsPrincipal user) =>
+        money.MapPost("/escrow/reconcile-statement", async (EscrowReconcileDto dto, AppDbContext db, ITenantContext tc, ClaimsPrincipal user) =>
         {
             var accounts = await db.LedgerAccounts.AsNoTracking().Where(a => a.OrgId == tc.OrgId || a.OrgId == null).ToListAsync();
             var escrowBook = accounts.Where(a => a.BucketType == LedgerBucket.EscrowAsset).Sum(a => a.Balance);
@@ -485,7 +500,7 @@ public static class Wave23Endpoints
             });
         });
 
-        g.MapPost("/fee-audit/run", async (AppDbContext db, ITenantContext tc, ClaimsPrincipal user) =>
+        money.MapPost("/fee-audit/run", async (AppDbContext db, ITenantContext tc, ClaimsPrincipal user) =>
         {
             var payments = await db.Payments.AsNoTracking()
                 .Where(p => p.OrgId == tc.OrgId && (p.Status == PayStatus.Paid || p.Status == PayStatus.SettledToBank))
@@ -526,12 +541,12 @@ public static class Wave23Endpoints
             return Results.Ok(new { created, msg = $"Đã chạy kiểm toán phí tự động (bổ sung {created} dòng đối chiếu mới)." });
         });
 
-        g.MapPost("/fee-audit/{id:long}/resolve", async (long id, AppDbContext db, ITenantContext tc, ClaimsPrincipal user) =>
+        money.MapPost("/fee-audit/{id:long}/resolve", async (long id, AppDbContext db, ITenantContext tc, ClaimsPrincipal user) =>
         {
             var item = await db.BankFeeAuditItems.FirstOrDefaultAsync(x => x.Id == id && x.OrgId == tc.OrgId);
             if (item is null) return Results.NotFound();
             item.AuditStatus = "Resolved";
-            item.Note = $"[Đã xử lý truy thu/điều chỉnh bởi {GetActorEmail(user, "accountant@minipay.vn")}] {item.Note}";
+            item.Note = $"[Đã xử lý truy thu/điều chỉnh bởi {GetActorEmail(user)}] {item.Note}";
             await WriteAuditAsync(db, tc.OrgId, user, "ResolveFeeVariance", "BankFeeAuditItem", item.AuditCode, $"Xử lý chênh lệch phí {item.VarianceVnd:N0}đ");
             await db.SaveChangesAsync();
             return Results.Ok(new { item, msg = $"Đã xác nhận xử lý sai lệch phí {item.AuditCode}." });
@@ -584,7 +599,7 @@ public static class Wave23Endpoints
                 DocumentType = string.IsNullOrWhiteSpace(dto.DocumentType) ? "InvoiceTT78" : dto.DocumentType.Trim(),
                 FileName = dto.FileName.Trim(),
                 Summary = string.IsNullOrWhiteSpace(dto.Summary) ? "Chứng từ bổ sung kháng cáo Chargeback" : dto.Summary.Trim(),
-                UploadedBy = GetActorEmail(user, "risk@minipay.vn"),
+                UploadedBy = GetActorEmail(user),
                 UploadedAt = DateTime.Now
             };
             db.ChargebackEvidences.Add(ev);

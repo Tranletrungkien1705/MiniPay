@@ -65,7 +65,7 @@ export async function apiFetch<T>(url: string, options: RequestInit = {}): Promi
   }
 
   if (!res.ok) {
-    let msg = `Lỗi HTTP ${res.status}`;
+    let msg = res.status === 403 ? 'Tài khoản này không có quyền thực hiện thao tác đó. Hãy nhờ Kế toán, Quản lý hoặc Quản trị.' : `Lỗi HTTP ${res.status}`;
     try {
       const data = await res.json();
       msg = data.error || data.message || msg;
