@@ -18,6 +18,7 @@ export default defineConfig({
       output: {
         manualChunks(id) {
           if (id.includes('node_modules')) {
+            if (id.includes('/three/')) return 'vendor-three'; // only the lazy 3D scene needs it
             if (id.includes('react-router-dom') || id.includes('@remix-run') || id.includes('react-router')) {
               return 'vendor-router';
             }

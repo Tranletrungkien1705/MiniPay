@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { apiFetch, exportCurrentTable, fmtDate, fmtMoney, fmtProvider, statusBadgeInfo } from '../api/client';
 import { useVinaPageExport, VinaFlowBackground, VinaMarquee, VinaWorkflowMap, VinaWorkflowStep } from '../vinacore-ui';
+import { VinaScene } from '../scene/VinaScene';
 
 interface OverviewPageProps {
   authenticated: boolean;
@@ -234,6 +235,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ authenticated, sessi
     { name: 'Giữ lại vì tranh chấp, hoàn tiền', value: (bi?.disputeHoldBalance || 0) + (bi?.refundHoldBalance || 0), color: '#d4694a' },
     { name: 'Ký quỹ dự phòng 30 ngày', value: bi?.reserveBalance || 0, color: '#7a63c7' },
   ].filter((p) => p.value !== 0);
+  const stacks = parts.filter((p) => p.value > 0);
   const variance = (bi?.escrowBalance || 0) - parts.reduce((n, p) => n + p.value, 0);
   const share = (v: number) => `${((v / Math.max(1, bi?.escrowBalance || 0)) * 100).toLocaleString('vi-VN', { maximumFractionDigits: 1 })}%`;
   const todos = wf
@@ -267,9 +269,17 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ authenticated, sessi
             <p className="ov-story">{`Đang chờ thêm ${fmtMoney(settlement.pendingAmount)} từ ${settlement.pendingCount} giao dịch.`}</p>
           )}
         </div>
-        <div>
+        <VinaScene
+          className="ov-vault"
+          label="Các khoản tiền trong tài khoản đảm bảo"
+          load={() => import('../scene/vault.js')}
+          data={stacks}
+          items={stacks.map((p) => ({ label: p.name, note: `${fmtMoney(p.value)} (${share(p.value)})` }))}
+          onPick={() => navigate('/settlements?tab=escrow')}
+        />
+        <div className="ov-wide">
           <h2 className="ov-lead">Việc cần xử lý</h2>
-          <Load ready={!!wf} failed={failed.wf} height={230} onRetry={() => load('wf')}>
+          <Load ready={!!wf} failed={failed.wf} height={64} onRetry={() => load('wf')}>
             {todos.length === 0 && <p className="ov-story">Không còn việc nào đang chờ.</p>}
             <ul className="ov-todo">
               {todos.map((t) => (
@@ -277,7 +287,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ authenticated, sessi
                   <Link to={t.to}>
                     <strong>{t.n}</strong>
                     <span>{t.label}</span>
-                    <span aria-hidden="true">→</span>
+
                   </Link>
                 </li>
               ))}
