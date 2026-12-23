@@ -232,6 +232,9 @@ public class SecurityAndEnterpriseTests
             Assert.Equal(HttpStatusCode.OK, biResp.StatusCode);
             var biJson = await biResp.Content.ReadFromJsonAsync<JsonElement>();
             Assert.True(biJson.GetProperty("grossVolume").GetInt64() > 0);
+            // Overview must see every escrow bucket, or it reports a false variance
+            Assert.True(biJson.GetProperty("pendingBalance").GetInt64() > 0);
+            Assert.True(biJson.TryGetProperty("refundHoldBalance", out _) && biJson.TryGetProperty("payoutInTransitBalance", out _));
 
             var xlsx = await client.GetByteArrayAsync("/api/v1/reports/bi/export.xlsx");
             Assert.Equal((byte)'P', xlsx[0]);

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { apiFetch, exportCurrentTable, fmtDate, fmtMoney, fmtProvider, statusBadgeInfo } from '../api/client';
 import { useVinaPageExport, VinaWorkflowMap, VinaWorkflowStep } from '../vinacore-ui';
@@ -10,47 +10,52 @@ interface OverviewPageProps {
   refreshTick: number;
 }
 
+// Each source loads and fails on its own, so one slow or broken API never blanks the page.
+const SOURCES: Record<string, string> = {
+  settlement: '/api/spa/settlement',
+  summary: '/api/reconcile/summary',
+  payments: '/api/v1/payments?page=1&pageSize=15',
+  bi: '/api/v1/reports/bi',
+  wf: '/api/v1/workflow-summary',
+};
+
+const Load: React.FC<{ ready: boolean; failed?: boolean; height: number; onRetry: () => void; children: React.ReactNode }> = ({ ready, failed, height, onRetry, children }) => (
+  <>
+    {failed && (
+      <p className="ov-failed" role="alert">
+        {ready ? 'Chưa cập nhật được, đang hiện số liệu cũ.' : 'Không tải được phần này.'}{' '}
+        <button type="button" className="ov-link" onClick={onRetry}>Thử lại</button>
+      </p>
+    )}
+    {ready ? children : !failed && <div className="vc-skel" style={{ height }} role="status" aria-label="Đang tải" />}
+  </>
+);
+
 export const OverviewPage: React.FC<OverviewPageProps> = ({ authenticated, sessionLoaded, onFlash, refreshTick }) => {
   const navigate = useNavigate();
-  const [settlement, setSettlement] = useState<any>(null);
-  const [summary, setSummary] = useState<any>(null);
-  const [payments, setPayments] = useState<any[]>([]);
-  const [bi, setBi] = useState<any>(null);
-  const [wf, setWf] = useState<any>(null);
+  const [data, setData] = useState<Record<string, any>>({});
+  const [failed, setFailed] = useState<Record<string, boolean>>({});
   const [authRequired, setAuthRequired] = useState(false);
+  const { settlement, summary, bi, wf } = data;
+  const payments: any[] = useMemo(() => data.payments?.items || [], [data.payments]);
+
+  const load = useCallback((key: string) => {
+    apiFetch<any>(SOURCES[key])
+      .then((v) => {
+        setData((d) => ({ ...d, [key]: v }));
+        setFailed((f) => ({ ...f, [key]: false }));
+      })
+      .catch((e: any) => {
+        if (e?.status === 401) setAuthRequired(true);
+        else setFailed((f) => ({ ...f, [key]: true }));
+      });
+  }, []);
 
   useEffect(() => {
     if (!sessionLoaded) return;
-    if (!authenticated) {
-      setAuthRequired(true);
-      return;
-    }
-    let active = true;
-    (async () => {
-      try {
-        const [stl, sum, payRes, biRes, wfRes] = await Promise.all([
-          apiFetch<any>('/api/spa/settlement'),
-          apiFetch<any>('/api/reconcile/summary'),
-          apiFetch<any>('/api/v1/payments?page=1&pageSize=15'),
-          apiFetch<any>('/api/v1/reports/bi'),
-          apiFetch<any>('/api/v1/workflow-summary').catch(() => null),
-        ]);
-        if (!active) return;
-        setSettlement(stl);
-        setSummary(sum);
-        setPayments(payRes.items || []);
-        setBi(biRes);
-        setWf(wfRes);
-        setAuthRequired(false);
-      } catch (e: any) {
-        if (!active) return;
-        if (e?.status === 401) setAuthRequired(true);
-      }
-    })();
-    return () => {
-      active = false;
-    };
-  }, [authenticated, sessionLoaded, refreshTick]);
+    setAuthRequired(!authenticated);
+    if (authenticated) Object.keys(SOURCES).forEach(load);
+  }, [authenticated, sessionLoaded, refreshTick, load]);
 
   const workflowSteps: VinaWorkflowStep[] = useMemo(() => {
     const pendingPay = wf?.pendingPaymentsCount ?? settlement?.pendingCount ?? 0;
@@ -220,15 +225,182 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ authenticated, sessi
     );
   }
 
-  const maxChannelGross = Math.max(1, ...(bi?.channelBreakdown || []).map((c: any) => c.grossVolume || 0));
-  const escrowSumBuckets = (bi?.availableBalance || 0) + (bi?.reserveBalance || 0) + (bi?.disputeHoldBalance || 0);
-  const escrowVariance = (bi?.escrowBalance || 0) - escrowSumBuckets;
+  const channels: any[] = bi?.channelBreakdown || [];
+  const maxChannelGross = Math.max(1, ...channels.map((c) => c.grossVolume || 0));
+  const parts = [
+    { name: 'Merchant rút được ngay', value: bi?.availableBalance || 0, color: '#00804a' },
+    { name: 'Chờ đối soát với ngân hàng', value: bi?.pendingBalance || 0, color: '#e09a2b' },
+    { name: 'Đang chuyển cho merchant', value: bi?.payoutInTransitBalance || 0, color: '#2f7fc4' },
+    { name: 'Giữ lại vì tranh chấp, hoàn tiền', value: (bi?.disputeHoldBalance || 0) + (bi?.refundHoldBalance || 0), color: '#d4694a' },
+    { name: 'Ký quỹ dự phòng 30 ngày', value: bi?.reserveBalance || 0, color: '#7a63c7' },
+  ].filter((p) => p.value !== 0);
+  const variance = (bi?.escrowBalance || 0) - parts.reduce((n, p) => n + p.value, 0);
+  const share = (v: number) => `${((v / Math.max(1, bi?.escrowBalance || 0)) * 100).toLocaleString('vi-VN', { maximumFractionDigits: 1 })}%`;
+  const todos = wf
+    ? [
+        { n: wf.pendingRefundsCount, label: 'yêu cầu hoàn tiền chờ duyệt', to: '/refunds' },
+        { n: wf.openChargebacksCount, label: 'khiếu nại đang mở', to: '/chargebacks' },
+        { n: wf.unmatchedBankCount, label: 'dòng sao kê chưa khớp', to: '/reconcile' },
+        { n: wf.pendingPaymentsCount, label: 'giao dịch chờ thanh toán', to: '/payments?status=Pending' },
+        { n: wf.pendingSettlementsCount, label: 'lô quyết toán chờ chi trả', to: '/settlements?tab=batches' },
+      ].filter((t) => t.n > 0)
+    : [];
 
   return (
-    <>
+    <div className="ov">
+      <section className="ov-top">
+        <div>
+          <h2 className="ov-lead">Tổng tiền đã thu</h2>
+          <Load ready={!!bi} failed={failed.bi} height={150} onRetry={() => load('bi')}>
+            <p className="ov-hero-number">{fmtMoney(bi?.grossVolume)}</p>
+            <p className="ov-story">
+              {`Từ ${bi?.paidTxCount} giao dịch. Trừ phí ${fmtMoney(bi?.totalMdrAndVat)} và hoàn tiền ${fmtMoney(bi?.refundedTotal)}, còn lại:`}{' '}
+              <strong>{fmtMoney(bi?.netSettledAfterFee)}</strong>
+            </p>
+          </Load>
+          {settlement?.pendingCount > 0 && (
+            <p className="ov-story">{`Đang chờ thêm ${fmtMoney(settlement.pendingAmount)} từ ${settlement.pendingCount} giao dịch.`}</p>
+          )}
+        </div>
+        <div>
+          <h2 className="ov-lead">Việc cần xử lý</h2>
+          <Load ready={!!wf} failed={failed.wf} height={230} onRetry={() => load('wf')}>
+            {todos.length === 0 && <p className="ov-story">Không còn việc nào đang chờ.</p>}
+            <ul className="ov-todo">
+              {todos.map((t) => (
+                <li key={t.to}>
+                  <Link to={t.to}>
+                    <strong>{t.n}</strong>
+                    <span>{t.label}</span>
+                    <span aria-hidden="true">→</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </Load>
+        </div>
+      </section>
+
+      <section>
+        <header className="ov-head">
+          <h2>Tiền trong tài khoản đảm bảo</h2>
+          <Link to="/settlements?tab=escrow" className="ov-link">Kiểm kê</Link>
+        </header>
+        <Load ready={!!bi} failed={failed.bi} height={300} onRetry={() => load('bi')}>
+          <div className="ov-split" aria-hidden="true">
+            {parts.filter((p) => p.value > 0).map((p) => (
+              <span key={p.name} title={`${p.name}: ${fmtMoney(p.value)} (${share(p.value)})`} style={{ flexGrow: p.value, background: p.color }} />
+            ))}
+            {variance > 0 && <span title={`Chưa rõ khoản nào: ${fmtMoney(variance)}`} style={{ flexGrow: variance, background: '#c9d1ce' }} />}
+          </div>
+          <div className="ov-escrow">
+            <div>
+              <p className="ov-figure">{fmtMoney(bi?.escrowBalance)}</p>
+              <p className="ov-story">
+                {variance === 0
+                  ? 'Mọi khoản đều khớp với sổ cái.'
+                  : 'Tổng các khoản chưa bằng số dư tài khoản. Cần kiểm kê phần lệch.'}
+              </p>
+            </div>
+            <table className="ov-table">
+              <thead className="ov-sr"><tr><th>Khoản</th><th>Số tiền</th><th>Tỷ trọng</th></tr></thead>
+              <tbody>
+                {parts.map((p) => (
+                  <tr key={p.name}>
+                    <td><i style={{ background: p.color }} />{p.name}</td>
+                    <td className="n">{fmtMoney(p.value)}</td>
+                    <td className="n soft">{share(p.value)}</td>
+                  </tr>
+                ))}
+                {variance !== 0 && (
+                  <tr className="warn">
+                    <td><i style={{ background: '#c9d1ce' }} />Lệch, chưa rõ thuộc khoản nào</td>
+                    <td className="n">{fmtMoney(variance)}</td>
+                    <td className="n">{share(variance)}</td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </Load>
+      </section>
+
+      <div className="ov-pair">
+        <section>
+          <header className="ov-head">
+            <h2>Doanh số theo kênh</h2>
+            <Link to="/bi-reports" className="ov-link">Báo cáo</Link>
+          </header>
+          <Load ready={!!bi} failed={failed.bi} height={300} onRetry={() => load('bi')}>
+            <table className="ov-table">
+              <thead><tr><th>Kênh</th><th className="n">Đã thu</th><th className="n">Thành công</th></tr></thead>
+              <tbody>
+                {channels.slice(0, 5).map((ch) => (
+                  <tr key={ch.label}>
+                    <td>
+                      {ch.label}
+                      <span className="ov-bar"><span style={{ width: `${(ch.grossVolume / maxChannelGross) * 100}%` }} /></span>
+                    </td>
+                    <td className="n">{fmtMoney(ch.grossVolume)}</td>
+                    <td className="n soft">{ch.successCount}/{ch.totalCount}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </Load>
+        </section>
+
+        <section>
+          <header className="ov-head">
+            <h2>Đối soát sao kê ngân hàng</h2>
+            <Link to="/reconcile" className="ov-link">Mở đối soát</Link>
+          </header>
+          <Load ready={!!summary} failed={failed.summary} height={300} onRetry={() => load('summary')}>
+            <table className="ov-table">
+              <thead><tr><th>Đợt</th><th className="n">Dòng khớp</th><th>Kết quả</th></tr></thead>
+              <tbody>
+                {(summary?.recentBatches || []).slice(0, 5).map((b: any) => (
+                  <tr key={b.id}>
+                    <td>{b.BankCode ?? b.bankCode}<small>{b.batchCode}</small></td>
+                    <td className="n">{b.matchedCount}/{b.totalRecords}</td>
+                    <td className="soft">{statusBadgeInfo(b.status).label}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <p className="ov-note">{`Tổng cộng ${summary?.matchedCount}/${summary?.totalRecords} dòng đã khớp (${Number(summary?.matchRatePercent || 0).toLocaleString('vi-VN')}%).`}</p>
+          </Load>
+        </section>
+      </div>
+
+      <section>
+        <header className="ov-head">
+          <h2>Giao dịch gần nhất</h2>
+          <Link to="/payments" className="ov-link">Xem tất cả</Link>
+        </header>
+        <Load ready={!!data.payments} failed={failed.payments} height={520} onRetry={() => load('payments')}>
+          <div className="ov-scroll">
+            <table className="ov-table">
+              <thead><tr><th>Nội dung</th><th>Kênh</th><th>Thời gian</th><th>Trạng thái</th><th className="n">Số tiền</th></tr></thead>
+              <tbody>
+                {payments.slice(0, 8).map((p: any) => (
+                  <tr key={p.id}>
+                    <td>{p.orderInfo || p.orderId}<small>{p.txnRef}</small></td>
+                    <td>{fmtProvider(p.provider)}{p.bankCode ? ` · ${p.bankCode}` : ''}</td>
+                    <td className="soft">{fmtDate(p.createdAt).replace(/^(\d{4})-(\d\d)-(\d\d)/, '$3/$2/$1')}</td>
+                    <td><span className={statusBadgeInfo(p.status).cls}>{statusBadgeInfo(p.status).label}</span></td>
+                    <td className="n">{fmtMoney(p.amount)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Load>
+      </section>
+
       <VinaWorkflowMap
-        title="Chu trình Cổng Thanh toán & Quyết toán Escrow TT40 (7 Bước)"
-        subtitle="Từ Merchant KYB → VietQR NAPAS → QueryDR → Sổ cái Kép MDR → Hoàn tiền/Chargeback → Split Payout T+N → Cân đối Escrow TT40."
+        title="Quy trình thanh toán và quyết toán (7 bước)"
+        subtitle="Bấm một bước để xem chi tiết và mở đúng màn hình cần làm."
         steps={workflowSteps}
         activeStepId={(wf?.pendingRefundsCount || 0) + (wf?.openChargebacksCount || 0) > 0 ? 'b5' : 'b4'}
         onSelectStep={(step) => {
@@ -236,176 +408,6 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ authenticated, sessi
           if (target) navigate(target);
         }}
       />
-
-      <div className="grid-4">
-        <div className="kpi teal">
-          <div className="kpi-lbl">Gross Volume (GMV)</div>
-          <div className="kpi-val">{fmtMoney(bi?.grossVolume ?? settlement?.grossPaid)}</div>
-          <div className="kpi-sub">{settlement?.paidCount ?? 0} giao dịch đã thu thành công</div>
-        </div>
-        <div className="kpi ok">
-          <div className="kpi-lbl">Net Settled (Sau MDR &amp; Hoàn)</div>
-          <div className="kpi-val">{fmtMoney(bi?.netSettledAfterFee ?? settlement?.netSettled)}</div>
-          <div className="kpi-sub">Phí MDR + VAT: {fmtMoney(bi?.totalMdrAndVat ?? settlement?.totalFees)}</div>
-        </div>
-        <div className="kpi warn">
-          <div className="kpi-lbl">Chờ thanh toán / Ủy quyền</div>
-          <div className="kpi-val">{fmtMoney(settlement?.pendingAmount)}</div>
-          <div className="kpi-sub">{settlement?.pendingCount ?? 0} giao dịch đang xử lý</div>
-        </div>
-        <div className="kpi info">
-          <div className="kpi-lbl">Tỷ lệ khớp Sao kê NH</div>
-          <div className="kpi-val">{summary?.matchRatePercent ?? 0}%</div>
-          <div className="kpi-sub">
-            {summary?.matchedCount ?? 0} / {summary?.totalRecords ?? 0} dòng ({summary?.totalBatches ?? 0} đợt)
-          </div>
-        </div>
-      </div>
-
-      <div className="grid-4">
-        <div className="kpi teal">
-          <div className="kpi-lbl">Tài khoản Đảm bảo (Escrow)</div>
-          <div className="kpi-val">{fmtMoney(bi?.escrowBalance)}</div>
-          <div className="kpi-sub">Tách bạch tiền giữ hộ TT 40/2024</div>
-        </div>
-        <div className="kpi ok">
-          <div className="kpi-lbl">Số dư Khả dụng (Available)</div>
-          <div className="kpi-val">{fmtMoney(bi?.availableBalance)}</div>
-          <div className="kpi-sub">Sẵn sàng cắt phiên Quyết toán T+N</div>
-        </div>
-        <div className="kpi warn">
-          <div className="kpi-lbl">Ký quỹ Dự phòng (Reserve)</div>
-          <div className="kpi-val">{fmtMoney(bi?.reserveBalance)}</div>
-          <div className="kpi-sub">Giữ 30 ngày phòng ngừa rủi ro</div>
-        </div>
-        <div className="kpi err">
-          <div className="kpi-lbl">Phong tỏa Tranh chấp</div>
-          <div className="kpi-val">{fmtMoney(bi?.disputeHoldBalance)}</div>
-          <div className="kpi-sub">Tỷ lệ hoàn: {bi?.refundRatioPercent ?? 0}% · CB: {bi?.disputeRatioPercent ?? 0}%</div>
-        </div>
-      </div>
-
-      <div className="card">
-        <div className="card-header">
-          <div>
-            <h3 className="card-title">Kiểm soát Cân bằng Escrow (Thông tư 40/2024/TT-NHNN) &amp; Take Rate</h3>
-            <div className="muted">
-              Phương trình giữ hộ: Tài khoản Escrow ({fmtMoney(bi?.escrowBalance)}) = Khả dụng ({fmtMoney(bi?.availableBalance)}) + Dự phòng ({fmtMoney(bi?.reserveBalance)}) + Tranh chấp ({fmtMoney(bi?.disputeHoldBalance)}) · Chênh lệch:{' '}
-              <strong style={{ color: escrowVariance === 0 ? '#059669' : '#d97706' }}>{fmtMoney(escrowVariance)}</strong>
-            </div>
-          </div>
-          <div className="row">
-            <span className="badge primary">Take Rate: {wf?.takeRatePct ?? 0}%</span>
-            <Link to="/settlements?tab=escrow" className="btn ghost xs">Kiểm kê Escrow →</Link>
-            <Link to="/fee-audit" className="btn ghost xs">Kiểm toán Phí MDR →</Link>
-          </div>
-        </div>
-      </div>
-
-      <div className="grid-2">
-        <div className="card">
-          <div className="card-header">
-            <h3 className="card-title">Phân bổ Volume &amp; Phí theo Kênh Thanh toán</h3>
-            <Link to="/bi-reports" className="btn ghost xs">Xem chi tiết BI →</Link>
-          </div>
-          <svg width="100%" height="200" viewBox="0 0 520 200" role="img" aria-label="Biểu đồ kênh thanh toán">
-            {(bi?.channelBreakdown || []).slice(0, 5).map((ch: any, idx: number) => {
-              const y = 16 + idx * 36;
-              const barW = Math.max(8, Math.round((ch.grossVolume / maxChannelGross) * 280));
-              return (
-                <g key={ch.label}>
-                  <text x="4" y={y + 16} fontSize="11.5" fontWeight="600" fill="#334155">
-                    {ch.label}
-                  </text>
-                  <rect x="128" y={y + 3} width="280" height="18" rx="4" fill="#f1f5f9" />
-                  <rect x="128" y={y + 3} width={barW} height="18" rx="4" fill="#0f766e" />
-                  <text x="416" y={y + 16} fontSize="11" fontWeight="700" fill="#0f172a">
-                    {fmtMoney(ch.grossVolume)} ({ch.successRate}%)
-                  </text>
-                </g>
-              );
-            })}
-          </svg>
-        </div>
-
-        <div className="card">
-          <div className="card-header">
-            <h3 className="card-title">Đợt Đối soát Ngân hàng Gần đây</h3>
-            <Link to="/reconcile" className="btn ghost xs">Mở đối soát →</Link>
-          </div>
-          <div className="table-wrap">
-            <table className="tbl">
-              <thead>
-                <tr>
-                  <th>Mã đợt</th>
-                  <th>NH</th>
-                  <th className="num">Khớp / Tổng</th>
-                  <th>Trạng thái</th>
-                </tr>
-              </thead>
-              <tbody>
-                {(summary?.recentBatches || []).map((b: any) => {
-                  const st = statusBadgeInfo(b.status);
-                  return (
-                    <tr key={b.id}>
-                      <td><span className="txn-code">{b.batchCode}</span></td>
-                      <td>{b.BankCode ?? b.bankCode}</td>
-                      <td className="num">{b.matchedCount} / {b.totalRecords}</td>
-                      <td><span className={st.cls}>{st.label}</span></td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </div>
-
-      <div className="card">
-        <div className="card-header">
-          <h3 className="card-title">Giao dịch Thanh toán Gần nhất</h3>
-          <div className="row">
-            <Link to="/payments" className="btn sm">Quản lý toàn bộ →</Link>
-          </div>
-        </div>
-        <div className="table-wrap">
-          <table className="tbl">
-            <thead>
-              <tr>
-                <th>Mã GD</th>
-                <th>Mã đơn</th>
-                <th>Kênh</th>
-                <th>NH</th>
-                <th>Nội dung thanh toán</th>
-                <th className="num">Số tiền</th>
-                <th className="num">Phí MDR</th>
-                <th>Trạng thái</th>
-                <th>Thời gian</th>
-              </tr>
-            </thead>
-            <tbody>
-              {payments.slice(0, 10).map((p: any) => {
-                const st = statusBadgeInfo(p.status);
-                return (
-                  <tr key={p.id}>
-                    <td><span className="txn-code">{p.txnRef}</span></td>
-                    <td><span className="mono nowrap">{p.orderId}</span></td>
-                    <td>{fmtProvider(p.provider)}</td>
-                    <td>{p.bankCode || '—'}</td>
-                    <td style={{ maxWidth: 170, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={p.orderInfo}>
-                      {p.orderInfo}
-                    </td>
-                    <td className="num"><strong>{fmtMoney(p.amount)}</strong></td>
-                    <td className="num muted">{fmtMoney((p.platformFeeAmount || 0) + (p.vatOnFeeAmount || 0))}</td>
-                    <td><span className={st.cls}>{st.label}</span></td>
-                    <td className="nowrap muted">{fmtDate(p.createdAt)}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </>
+    </div>
   );
 };

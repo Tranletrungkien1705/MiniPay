@@ -708,11 +708,16 @@ public static class MasterAndBiEndpoints
         var reserveBalance = ledger.Where(a => a.BucketType == LedgerBucket.RollingReserve).Sum(a => a.Balance);
         var disputeHoldBalance = ledger.Where(a => a.BucketType == LedgerBucket.DisputeHold).Sum(a => a.Balance);
 
+        var pendingBalance = ledger.Where(a => a.BucketType == LedgerBucket.PendingUnreconciled).Sum(a => a.Balance);
+        var refundHoldBalance = ledger.Where(a => a.BucketType == LedgerBucket.RefundHold).Sum(a => a.Balance);
+        var payoutInTransitBalance = ledger.Where(a => a.BucketType == LedgerBucket.PayoutInTransit).Sum(a => a.Balance);
+
         return new BiSnapshot(
             grossVolume, totalMdrAndVat, netSettledAfterFee, estimatedFeeMargin,
             refundedTotal, disputeTotal, successRate, refundRatio, disputeRatio,
             totalCount, successCount,
             escrowBalance, availableBalance, reserveBalance, disputeHoldBalance,
+            pendingBalance, refundHoldBalance, payoutInTransitBalance,
             channelBreakdown, dailySeries, agingBuckets, settlementAging);
     }
 
@@ -751,5 +756,6 @@ public static class MasterAndBiEndpoints
         long RefundedTotal, long DisputeTotal, double SuccessRatePercent, double RefundRatioPercent, double DisputeRatioPercent,
         int TotalTxCount, int PaidTxCount,
         long EscrowBalance, long AvailableBalance, long ReserveBalance, long DisputeHoldBalance,
+        long PendingBalance, long RefundHoldBalance, long PayoutInTransitBalance,
         List<ChannelBiRow> ChannelBreakdown, List<DailyBiPoint> DailySeries, AgingBucket[] ReconcileAging, AgingBucket[] SettlementAging);
 }
