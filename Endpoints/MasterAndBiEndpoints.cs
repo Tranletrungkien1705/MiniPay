@@ -8,9 +8,14 @@ namespace MiniPay.Endpoints;
 
 public static class MasterAndBiEndpoints
 {
+    internal static bool IsAdmin(System.Security.Claims.ClaimsPrincipal u) =>
+        u.Claims.Any(c => (c.Type is "role" or System.Security.Claims.ClaimTypes.Role) && (c.Value is "Admin" or "SuperAdmin"));
+
     public static void MapMasterAndBiEndpoints(this WebApplication app)
     {
         var g = app.MapGroup("/api/v1").RequireAuthorization();
+        // Hồ sơ và khóa API của mọi đơn vị: chỉ Admin được sửa.
+        var admin = app.MapGroup("/api/v1").RequireAuthorization(p => p.RequireAssertion(c => IsAdmin(c.User)));
 
         // ===== MASTER 1: MERCHANTS & KYB =====
         g.MapGet("/masters/merchants", async (AppDbContext db, string? q, string? kybStatus, int page = 1, int pageSize = 15) =>
@@ -39,7 +44,7 @@ public static class MasterAndBiEndpoints
             }), page, pageSize));
         });
 
-        g.MapPost("/masters/merchants", async (MerchantDto dto, AppDbContext db) =>
+        admin.MapPost("/masters/merchants", async (MerchantDto dto, AppDbContext db) =>
         {
             if (string.IsNullOrWhiteSpace(dto.Name) || string.IsNullOrWhiteSpace(dto.TaxCode))
                 return Results.BadRequest(new { error = "Cần nhập Tên Merchant và Mã số thuế." });
@@ -70,7 +75,7 @@ public static class MasterAndBiEndpoints
             return Results.Ok(new { org.Id, org.MerchantCode, org.ApiKey, msg = "Đã thêm hồ sơ Merchant mới." });
         });
 
-        g.MapPut("/masters/merchants/{id:guid}", async (Guid id, MerchantDto dto, AppDbContext db) =>
+        admin.MapPut("/masters/merchants/{id:guid}", async (Guid id, MerchantDto dto, AppDbContext db) =>
         {
             var org = await db.Orgs.FirstOrDefaultAsync(o => o.Id == id);
             if (org is null) return Results.NotFound(new { error = "Không tìm thấy Merchant." });
@@ -95,7 +100,7 @@ public static class MasterAndBiEndpoints
             return Results.Ok(new { org.Id, msg = "Đã cập nhật hồ sơ Merchant." });
         });
 
-        g.MapPost("/masters/merchants/{id:guid}/rotate-key", async (Guid id, AppDbContext db) =>
+        admin.MapPost("/masters/merchants/{id:guid}/rotate-key", async (Guid id, AppDbContext db) =>
         {
             var org = await db.Orgs.FirstOrDefaultAsync(o => o.Id == id);
             if (org is null) return Results.NotFound();
@@ -105,7 +110,7 @@ public static class MasterAndBiEndpoints
             return Results.Ok(new { org.Id, org.ApiKey, msg = "Đã cấp mới API Key." });
         });
 
-        g.MapPatch("/masters/merchants/{id:guid}/toggle", async (Guid id, AppDbContext db) =>
+        admin.MapPatch("/masters/merchants/{id:guid}/toggle", async (Guid id, AppDbContext db) =>
         {
             var org = await db.Orgs.FirstOrDefaultAsync(o => o.Id == id);
             if (org is null) return Results.NotFound();
@@ -114,7 +119,7 @@ public static class MasterAndBiEndpoints
             return Results.Ok(new { org.Id, org.IsActive });
         });
 
-        g.MapDelete("/masters/merchants/{id:guid}", async (Guid id, AppDbContext db) =>
+        admin.MapDelete("/masters/merchants/{id:guid}", async (Guid id, AppDbContext db) =>
         {
             if (id == TenantContext.DefaultOrgId) return Results.BadRequest(new { error = "Không thể xóa Merchant mặc định hệ thống." });
             var org = await db.Orgs.FirstOrDefaultAsync(o => o.Id == id);
@@ -468,6 +473,7 @@ public static class MasterAndBiEndpoints
         {
             var e = await db.ReasonCodes.FirstOrDefaultAsync(x => x.Id == id);
             if (e is null) return Results.NotFound();
+            if (string.IsNullOrWhiteSpace(dto.Code) || string.IsNullOrWhiteSpace(dto.TitleVi)) return Results.BadRequest(new { error = "Cần mã và tên lý do." });
             e.Code = dto.Code; e.Category = dto.Category; e.NetworkScheme = dto.NetworkScheme;
             e.TitleVi = dto.TitleVi; e.DescriptionVi = dto.DescriptionVi; e.SlaResponseDays = dto.SlaResponseDays;
             e.RequireEvidenceAttachment = dto.RequireEvidenceAttachment; e.RequireCheckerApproval = dto.RequireCheckerApproval;

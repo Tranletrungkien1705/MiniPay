@@ -249,7 +249,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ authenticated, sessi
     : [];
 
   return (
-    <div className="ov">
+    <div className="ov" data-dash="cau-chuyen">
       <VinaFlowBackground className="ov-flow" />
       <div className="ov-ticker">
         <VinaMarquee label="Giao dịch vừa phát sinh" items={payments.slice(0, 8).map((p: any) => `${p.txnRef} · ${fmtMoney(p.amount)} · ${statusBadgeInfo(p.status).label}`)} />

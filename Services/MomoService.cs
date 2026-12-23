@@ -13,7 +13,9 @@ public sealed class MomoService(IHttpClientFactory httpFactory, IConfiguration c
     private string Cfg(string k, string def) => Environment.GetEnvironmentVariable(k) ?? cfg[k] ?? def;
     public string PartnerCode => Cfg("MOMO_PARTNERCODE", "MOMO");
     private string AccessKey => Cfg("MOMO_ACCESSKEY", "F8BBA842ECF85");
-    private string SecretKey => Cfg("MOMO_SECRETKEY", "K951B6PE1waDMi640xX08PD3vg6EkVlz");
+    private string SecretKey => Cfg("MOMO_SECRETKEY", PublicTestSecret);
+    private const string PublicTestSecret = "K951B6PE1waDMi640xX08PD3vg6EkVlz"; // khóa thử MoMo công bố công khai, ai cũng ký được
+    public bool UsesPublicSecret => SecretKey == PublicTestSecret;
     private string Endpoint => Cfg("MOMO_ENDPOINT", "https://test-payment.momo.vn/v2/gateway/api/create");
 
     private string Sign(string raw)

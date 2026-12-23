@@ -13,12 +13,14 @@ public sealed class VnPayService
     public string TmnCode { get; }
     private readonly string _hashSecret;
     public string PayUrl { get; }
+    private const string PublicTestSecret = "RAOEXHYVSDDIIENYWSLDIIZTANRPADBB"; // khóa thử nằm trong mã nguồn, ai cũng ký được
+    public bool UsesPublicSecret => _hashSecret == PublicTestSecret;
 
     public VnPayService(IConfiguration cfg)
     {
         TmnCode = Environment.GetEnvironmentVariable("VNP_TMNCODE") ?? cfg["VNP_TMNCODE"] ?? "2QXUI4J4";
         _hashSecret = Environment.GetEnvironmentVariable("VNP_HASHSECRET") ?? cfg["VNP_HASHSECRET"]
-            ?? "RAOEXHYVSDDIIENYWSLDIIZTANRPADBB";
+            ?? PublicTestSecret;
         PayUrl = Environment.GetEnvironmentVariable("VNP_PAYURL") ?? cfg["VNP_PAYURL"]
             ?? "https://sandbox.vnpayment.vn/paymentv2/vpcpay.html";
     }

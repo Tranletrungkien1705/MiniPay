@@ -80,11 +80,8 @@ public static class EnterpriseFlowEndpoints
             var orderInfo = string.IsNullOrWhiteSpace(dto.OrderInfo) ? $"Thanh toan don {orderId}" : dto.OrderInfo.Trim();
             var bankCode = string.IsNullOrWhiteSpace(dto.BankCode) ? (provider == "momo" ? "MOMO" : "VCB") : dto.BankCode.Trim();
 
-            var bankParser = await db.BankCatalogAndParsers.FirstOrDefaultAsync(b => b.BankCode == bankCode);
-            var escrowAcc = await db.BankAccounts.FirstOrDefaultAsync(a => a.Purpose == "Escrow" && a.IsActive);
-            var bankBin = bankParser?.NapasBin ?? escrowAcc?.BankBin ?? "970436";
-            var acctNo = escrowAcc?.AccountNumber ?? "0011004123456";
-            var qrContent = VietQrService.BuildEmvCoPayload(bankBin, acctNo, dto.Amount, txnRef, "MINIPAY");
+            var qrContent = await VietQrService.BuildEscrowQrAsync(db, tc.OrgId, dto.Amount, txnRef, "MINIPAY");
+            if (qrContent == "" && provider is ("vietqr" or "bank_qr")) return Results.BadRequest(new { error = VietQrService.NoEscrowAccount });
 
             var (mdr, vat, net) = await VietQrService.ComputeMdrAsync(db, tc.OrgId, provider, dto.Amount);
             var timeoutMin = provider is "vietqr" or "bank_qr" ? 1440 : 15;
@@ -257,26 +254,14 @@ public static class EnterpriseFlowEndpoints
             if (p.Status is not (PayStatus.Initiated or PayStatus.Pending or PayStatus.Authorized))
                 return Results.BadRequest(new { error = $"Không thể Capture từ trạng thái {p.Status}." });
 
-            p.Status = PayStatus.Paid;
-            p.PaidAt = DateTime.Now;
-            p.ReceivedAmount = p.Amount;
             p.ResponseCode = "00";
             if (!string.IsNullOrWhiteSpace(dto?.BankCode)) p.BankCode = dto.BankCode.Trim();
             p.VnpTransactionNo = string.IsNullOrWhiteSpace(dto?.BankTxnNo) ? $"CAP-{DateTime.Now:HHmmssfff}" : dto.BankTxnNo.Trim();
-
-            if (p.PlatformFeeAmount == 0)
-            {
-                var (mdr, vat, net) = await VietQrService.ComputeMdrAsync(db, tc.OrgId, p.Provider, p.Amount);
-                p.PlatformFeeAmount = mdr;
-                p.VatOnFeeAmount = vat;
-                p.NetAmount = net;
-            }
-
-            await VietQrService.PostLedgerAsync(db, tc.OrgId, LedgerBucket.EscrowAsset, "Credit", p.Amount, "PaymentIntent", p.TxnRef, $"Thu hộ giao dịch {p.TxnRef}");
-            await VietQrService.PostLedgerAsync(db, tc.OrgId, LedgerBucket.PendingUnreconciled, "Credit", p.NetAmount, "PaymentIntent", p.TxnRef, $"Ghi nhận số dư chờ đối soát {p.TxnRef}");
-            await VietQrService.PostLedgerAsync(db, tc.OrgId, LedgerBucket.PlatformFeeRevenue, "Credit", p.PlatformFeeAmount + p.VatOnFeeAmount, "PaymentIntent", p.TxnRef, $"Phí MDR + VAT {p.TxnRef}");
+            await using var tx = await db.Database.BeginTransactionAsync();
+            await VietQrService.MarkPaidAsync(db, p);
             await WriteAuditAsync(db, tc.OrgId, user, "Capture", "PaymentIntent", p.TxnRef, $"Capture thành công {p.Amount:N0} đ");
             await db.SaveChangesAsync();
+            await tx.CommitAsync();
 
             return Results.Ok(new { p.Id, p.TxnRef, status = p.Status.ToString(), p.PaidAt, p.VnpTransactionNo, p.NetAmount, msg = "Đã Capture / Xác nhận thu tiền thành công." });
         });
@@ -300,6 +285,8 @@ public static class EnterpriseFlowEndpoints
             if (p is null) return Results.NotFound(new { error = $"Không tìm thấy giao dịch #{id}." });
             if (p.Status != PayStatus.Paid)
                 return Results.BadRequest(new { error = $"Chỉ quyết toán được giao dịch đã Paid (hiện tại: {p.Status})." });
+            if (p.SettlementBatchId != null)
+                return Results.BadRequest(new { error = "Giao dịch đang nằm trong một kỳ quyết toán. Hãy giải ngân theo kỳ để không chi hai lần." });
 
             p.Status = PayStatus.SettledToBank;
             p.SettledAt = DateTime.Now;
@@ -515,6 +502,8 @@ public static class EnterpriseFlowEndpoints
         {
             var p = await db.Payments.FirstOrDefaultAsync(x => x.Id == dto.PaymentIntentId && x.OrgId == tc.OrgId);
             if (p is null) return Results.NotFound(new { error = "Không tìm thấy giao dịch gốc." });
+            if (p.Status is not (PayStatus.Paid or PayStatus.PartiallyRefunded or PayStatus.SettledToBank))
+                return Results.BadRequest(new { error = $"Chỉ mở khiếu nại cho giao dịch đã thu tiền (hiện tại: {p.Status})." });
 
             var amount = dto.DisputeAmount > 0 ? Math.Min(dto.DisputeAmount, p.Amount) : p.Amount;
             var cb = new ChargebackCase
@@ -575,7 +564,7 @@ public static class EnterpriseFlowEndpoints
             if (won)
             {
                 await VietQrService.PostLedgerAsync(db, tc.OrgId, LedgerBucket.Available, "Credit", cb.DisputeAmount, "ChargebackCase", cb.CaseCode, $"Giải tỏa thắng kiện {cb.CaseCode}");
-                if (p != null) p.Status = PayStatus.Paid;
+                if (p != null) p.Status = p.SettledAt != null ? PayStatus.SettledToBank : p.RefundedAmount > 0 ? PayStatus.PartiallyRefunded : PayStatus.Paid;
             }
             else
             {
@@ -812,7 +801,7 @@ public static class EnterpriseFlowEndpoints
 
         g.MapPost("/settlements/generate", async (AppDbContext db, ITenantContext tc, ClaimsPrincipal user) =>
         {
-            var eligible = await db.Payments.Where(p => p.OrgId == tc.OrgId && p.Status == PayStatus.Paid && p.SettlementBatchId == null).ToListAsync();
+            var eligible = await db.Payments.Where(p => p.OrgId == tc.OrgId && (p.Status == PayStatus.Paid || p.Status == PayStatus.PartiallyRefunded) && p.SettlementBatchId == null).ToListAsync();
             if (eligible.Count == 0)
                 return Results.BadRequest(new { error = "Không còn giao dịch Paid nào chưa đưa vào lô quyết toán." });
 
@@ -823,7 +812,8 @@ public static class EnterpriseFlowEndpoints
             var mdr = eligible.Sum(p => p.PlatformFeeAmount);
             var vat = eligible.Sum(p => p.VatOnFeeAmount);
             var reserve = (long)Math.Round(gross * reservePct / 100m, MidpointRounding.AwayFromZero);
-            var net = Math.Max(0, gross - mdr - vat - reserve);
+            var refunded = eligible.Sum(p => p.RefundedAmount);
+            var net = Math.Max(0, gross - mdr - vat - reserve - refunded);
 
             var batch = new SettlementBatch
             {
@@ -837,17 +827,20 @@ public static class EnterpriseFlowEndpoints
                 MdrFeeTotal = mdr,
                 VatTotal = vat,
                 ReserveHeld = reserve,
+                RefundDeducted = refunded,
                 NetPayoutAmount = net,
                 Status = SettlementBatchStatus.PendingReview,
                 MakerUser = GetActorEmail(user, "accountant@minipay.vn"),
                 CreatedAt = DateTime.Now
             };
+            await using var tx = await db.Database.BeginTransactionAsync();
             db.SettlementBatches.Add(batch);
             await db.SaveChangesAsync();
 
             foreach (var p in eligible) p.SettlementBatchId = batch.Id;
             await WriteAuditAsync(db, tc.OrgId, user, "GenerateSettlement", "SettlementBatch", batch.SettlementCode, $"Tạo kỳ quyết toán {eligible.Count} GD, Net {net:N0} đ");
             await db.SaveChangesAsync();
+            await tx.CommitAsync();
 
             return Results.Ok(new { batch.Id, batch.SettlementCode, batch.TxCount, batch.GrossAmount, batch.NetPayoutAmount, status = batch.Status.ToString(), msg = $"Đã tạo kỳ quyết toán {batch.SettlementCode} ({eligible.Count} GD)." });
         });
@@ -885,6 +878,15 @@ public static class EnterpriseFlowEndpoints
             var destBin = bankAcc.BankBin;
             var destAcc = bankAcc.AccountNumber;
             var destName = bankAcc.AccountHolderName;
+
+            // Hoàn tiền hoặc khiếu nại phát sinh sau khi lập kỳ phải trừ ra, nếu không sẽ chi thừa.
+            var inBatch = await db.Payments.Where(p => p.OrgId == tc.OrgId && p.SettlementBatchId == batch.Id).ToListAsync();
+            var disputed = inBatch.Where(p => p.Status is PayStatus.Disputed or PayStatus.ChargebackLost).ToList();
+            var refundedNow = inBatch.Except(disputed).Sum(p => p.RefundedAmount);
+            var disputedNow = disputed.Sum(p => p.Amount);
+            batch.NetPayoutAmount = Math.Max(0, batch.NetPayoutAmount - (refundedNow - batch.RefundDeducted) - (disputedNow - batch.ChargebackDeducted));
+            batch.RefundDeducted = refundedNow;
+            batch.ChargebackDeducted = disputedNow;
 
             // Auto chunk if > 499,999,999 VND per NAPAS 247 limit
             const long max247 = 499_000_000;
@@ -930,8 +932,7 @@ public static class EnterpriseFlowEndpoints
             batch.PayoutOrderId = firstOrder?.Id;
             batch.SettledAt = DateTime.Now;
 
-            var txns = await db.Payments.Where(p => p.SettlementBatchId == batch.Id && p.Status == PayStatus.Paid).ToListAsync();
-            foreach (var p in txns)
+            foreach (var p in inBatch.Where(p => p.Status is PayStatus.Paid or PayStatus.PartiallyRefunded))
             {
                 p.Status = PayStatus.SettledToBank;
                 p.SettledAt = DateTime.Now;

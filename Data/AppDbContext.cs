@@ -105,5 +105,16 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> opt) : DbContext
         b.Entity<RecurringInvoice>().HasIndex(x => new { x.OrgId, x.InvoiceCode }).IsUnique();
         b.Entity<RecurringInvoice>().HasIndex(x => new { x.OrgId, x.BillingScheduleId });
         b.Entity<RecurringRunHistory>().HasIndex(x => new { x.OrgId, x.ExecutedAtUtc });
+
+        // Chặn thu, hoàn, chi hai lần khi hai yêu cầu chạy cùng lúc.
+        b.Entity<PaymentIntent>().Property(x => x.Status).IsConcurrencyToken();
+        b.Entity<PaymentIntent>().Property(x => x.SettlementBatchId).IsConcurrencyToken();
+        b.Entity<PaymentIntent>().Property(x => x.RefundedAmount).IsConcurrencyToken();
+        b.Entity<RefundRequest>().Property(x => x.Status).IsConcurrencyToken();
+        b.Entity<ChargebackCase>().Property(x => x.Status).IsConcurrencyToken();
+        b.Entity<SettlementBatch>().Property(x => x.Status).IsConcurrencyToken();
+        b.Entity<RollingReserveHold>().Property(x => x.Status).IsConcurrencyToken();
+        b.Entity<DunningExecutionLog>().Property(x => x.Status).IsConcurrencyToken();
+        b.Entity<LedgerAccount>().Property(x => x.Balance).IsConcurrencyToken();
     }
 }

@@ -594,7 +594,9 @@ public sealed class DunningService(AppDbContext db)
     {
         var log = await db.DunningExecutionLogs.FirstOrDefaultAsync(l => l.Id == logId && l.OrgId == orgId, ct);
         if (log is null) return (false, "Không tìm thấy nhật ký nhắc nợ.", null);
+        if (log.Status == "Settled") return (true, $"Hóa đơn {log.InvoiceRef} đã được tất toán trước đó.", log);
 
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
         log.Status = "Settled";
         log.Note = string.IsNullOrWhiteSpace(note)
             ? $"{log.Note} | Đã ghi nhận thu hồi đủ bởi {actorEmail}".Trim(' ', '|')
@@ -603,8 +605,7 @@ public sealed class DunningService(AppDbContext db)
         var payment = await db.Payments.FirstOrDefaultAsync(p => p.OrgId == orgId && p.TxnRef == log.InvoiceRef, ct);
         if (payment is not null && UnsettledStatuses.Contains(payment.Status))
         {
-            payment.Status = PayStatus.Paid;
-            payment.PaidAt = DateTime.Now;
+            await VietQrService.MarkPaidAsync(db, payment);
             payment.ReceivedAmount = log.PrincipalAmount + log.LateFeeAmount;
         }
 
@@ -621,6 +622,7 @@ public sealed class DunningService(AppDbContext db)
         });
 
         await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
         return (true, null, log);
     }
 

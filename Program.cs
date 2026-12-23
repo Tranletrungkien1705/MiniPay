@@ -147,6 +147,16 @@ else
 }
 
 app.UseFleetObs();
+// Hai người bấm cùng lúc: lần sau nhận 409, không ghi tiền hai lần (xem IsConcurrencyToken trong AppDbContext).
+app.Use(async (ctx, next) =>
+{
+    try { await next(); }
+    catch (DbUpdateException ex) when (!ctx.Response.HasStarted && (ex is DbUpdateConcurrencyException || (ex.InnerException?.Message ?? "").Contains("unique", StringComparison.OrdinalIgnoreCase)))
+    {
+        ctx.Response.StatusCode = StatusCodes.Status409Conflict;
+        await ctx.Response.WriteAsJsonAsync(new { error = "Bản ghi vừa được người khác xử lý. Hãy tải lại." });
+    }
+});
 FleetObs.ReportLicense(ssoAuthority, "minipay");
 app.UseAuthentication();
 app.UseAuthorization();
@@ -179,13 +189,21 @@ app.MapVinaSsoAuthEndpoints(o =>
 // Multi-tenant (merchant): org = header X-Api-Key / cookie org_key.
 app.Use(async (ctx, next) =>
 {
-    var key = ctx.Request.Headers["X-Api-Key"].FirstOrDefault();
+    var headerKey = ctx.Request.Headers["X-Api-Key"].FirstOrDefault();
+    var key = headerKey;
     if (string.IsNullOrWhiteSpace(key)) ctx.Request.Cookies.TryGetValue(TenantContext.CookieName, out key);
     if (!string.IsNullOrWhiteSpace(key))
     {
         using var lookup = app.Services.CreateScope();
         var ldb = lookup.ServiceProvider.GetRequiredService<AppDbContext>();
         var org = await ldb.Orgs.FirstOrDefaultAsync(o => o.ApiKey == key);
+        if (org is null && !string.IsNullOrWhiteSpace(headerKey) || org is { IsActive: false })
+        {
+            // Khóa sai mà đi tiếp thì dữ liệu sẽ rơi vào đơn vị mặc định.
+            ctx.Response.StatusCode = StatusCodes.Status401Unauthorized;
+            await ctx.Response.WriteAsJsonAsync(new { error = "Khóa API không đúng hoặc đơn vị đã ngừng hoạt động." });
+            return;
+        }
         if (org != null) ctx.RequestServices.GetRequiredService<ITenantContext>().OrgId = org.Id;
     }
     await next();
@@ -222,7 +240,7 @@ app.MapPost("/api/pay/create", async (CreatePayDto dto, VnPayService vnp, AppDbC
 app.MapGet("/api/pay/ipn", async (VnPayService vnp, AppDbContext db, HttpContext ctx) =>
 {
     var q = ctx.Request.Query.Select(kv => new KeyValuePair<string, string>(kv.Key, kv.Value.ToString())).ToList();
-    if (!vnp.ValidateSignature(q, out _))
+    if (vnp.UsesPublicSecret && app.Environment.IsProduction() || !vnp.ValidateSignature(q, out _))
         return Results.Json(new { RspCode = "97", Message = "Invalid signature" });
 
     var txnRef = ctx.Request.Query["vnp_TxnRef"].ToString();
@@ -236,9 +254,11 @@ app.MapGet("/api/pay/ipn", async (VnPayService vnp, AppDbContext db, HttpContext
     p.ResponseCode = rsp;
     p.BankCode = ctx.Request.Query["vnp_BankCode"].ToString();
     p.VnpTransactionNo = ctx.Request.Query["vnp_TransactionNo"].ToString();
-    if (rsp == "00") { p.Status = PayStatus.Paid; p.PaidAt = DateTime.Now; p.ReceivedAmount = p.Amount; }
+    await using var tx = await db.Database.BeginTransactionAsync();
+    if (rsp == "00") await VietQrService.MarkPaidAsync(db, p);
     else p.Status = PayStatus.Failed;
     await db.SaveChangesAsync();
+    await tx.CommitAsync();
     return Results.Json(new { RspCode = "00", Message = "Confirm Success" });
 }).AllowAnonymous();
 
@@ -298,16 +318,18 @@ app.MapPost("/api/pay/momo/create", async (CreatePayDto dto, MomoService momo, A
 
 app.MapPost("/api/pay/momo/ipn", async (MomoIpn dto, MomoService momo, AppDbContext db) =>
 {
-    if (!momo.ValidateIpn(dto)) return Results.Json(new { RspCode = "97", Message = "Invalid signature" });
+    if (momo.UsesPublicSecret && app.Environment.IsProduction() || !momo.ValidateIpn(dto)) return Results.Json(new { RspCode = "97", Message = "Invalid signature" });
     var p = await db.Payments.FirstOrDefaultAsync(x => x.TxnRef == dto.orderId);
     if (p is null) return Results.Json(new { RspCode = "01", Message = "Order not found" });
     if (p.Amount != dto.amount) return Results.Json(new { RspCode = "04", Message = "Invalid amount" });
     if (p.Status != PayStatus.Pending && p.Status != PayStatus.Authorized) return Results.Json(new { RspCode = "02", Message = "Order already confirmed" });
     p.ResponseCode = dto.resultCode.ToString();
     p.VnpTransactionNo = dto.transId.ToString();
-    if (dto.resultCode == 0) { p.Status = PayStatus.Paid; p.PaidAt = DateTime.Now; p.ReceivedAmount = p.Amount; }
+    await using var tx = await db.Database.BeginTransactionAsync();
+    if (dto.resultCode == 0) await VietQrService.MarkPaidAsync(db, p);
     else p.Status = PayStatus.Failed;
     await db.SaveChangesAsync();
+    await tx.CommitAsync();
     return Results.Json(new { RspCode = "00", Message = "Confirm Success" });
 }).AllowAnonymous();
 
@@ -360,7 +382,7 @@ app.MapPost("/api/orgs/register", async (RegisterOrgDto dto, AppDbContext db) =>
     };
     db.Orgs.Add(org); await db.SaveChangesAsync();
     return Results.Ok(new { orgId = org.Id, apiKey = org.ApiKey });
-}).RequireAuthorization();
+}).RequireAuthorization(p => p.RequireAssertion(c => MasterAndBiEndpoints.IsAdmin(c.User)));
 
 // Import giao dịch thanh toán thật (ĐÃ KHÓA AUTH!)
 app.MapPost("/api/import/payments", async (List<ImportPayDto> rows, AppDbContext db, ITenantContext tc) =>
@@ -371,7 +393,7 @@ app.MapPost("/api/import/payments", async (List<ImportPayDto> rows, AppDbContext
     var existRefs = db.Payments.Where(p => p.OrgId == orgId).Select(p => p.TxnRef).ToHashSet();
     foreach (var row in rows)
     {
-        if (string.IsNullOrWhiteSpace(row.TxnRef)) { skipped++; continue; }
+        if (string.IsNullOrWhiteSpace(row.TxnRef) || row.Amount <= 0) { skipped++; continue; }
         if (existRefs.Contains(row.TxnRef.Trim())) { skipped++; continue; }
         var (mdr, vat, net) = await VietQrService.ComputeMdrAsync(db, orgId, "internal", row.Amount);
         db.Payments.Add(new PaymentIntent
@@ -548,9 +570,8 @@ app.MapPost("/api/spa/payments", async (CreatePayReqDto dto, VnPayService vnp, A
     var orderInfo = string.IsNullOrWhiteSpace(dto.OrderInfo) ? $"Thanh toan don {orderId}" : dto.OrderInfo.Trim();
     var bankCode = string.IsNullOrWhiteSpace(dto.BankCode) ? (provider is "bank_qr" or "vietqr" ? "VCB" : "VNPAYQR") : dto.BankCode.Trim();
 
-    var bankParser = await db.BankCatalogAndParsers.FirstOrDefaultAsync(b => b.BankCode == bankCode);
-    var bankBin = bankParser?.NapasBin ?? "970436";
-    var qrContent = VietQrService.BuildEmvCoPayload(bankBin, "0011004123456", dto.Amount, txnRef, "MINIPAY");
+    var qrContent = await VietQrService.BuildEscrowQrAsync(db, tc.OrgId, dto.Amount, txnRef, "MINIPAY");
+    if (qrContent == "" && provider is ("vietqr" or "bank_qr")) return Results.BadRequest(new { error = VietQrService.NoEscrowAccount });
     var (mdr, vat, net) = await VietQrService.ComputeMdrAsync(db, tc.OrgId, provider, dto.Amount);
 
     var intent = new PaymentIntent
@@ -582,12 +603,10 @@ app.MapPost("/api/spa/payments/{id:long}/confirm", async (long id, ConfirmPayDto
     if (p.Status is not (PayStatus.Pending or PayStatus.Initiated or PayStatus.Authorized))
         return Results.BadRequest(new { error = $"Chỉ xác nhận được giao dịch đang Chờ thanh toán (hiện tại: {p.Status})." });
 
-    p.Status = PayStatus.Paid;
-    p.PaidAt = DateTime.Now;
-    p.ReceivedAmount = p.Amount;
     p.ResponseCode = "00";
     p.BankCode = string.IsNullOrWhiteSpace(dto?.BankCode) ? (p.BankCode ?? "VCB") : dto!.BankCode!.Trim();
     p.VnpTransactionNo = string.IsNullOrWhiteSpace(dto?.BankTxnNo) ? $"GW-{DateTime.Now:HHmmssfff}" : dto!.BankTxnNo!.Trim();
+    await VietQrService.MarkPaidAsync(db, p);
     await db.SaveChangesAsync();
     await tx.CommitAsync();
 

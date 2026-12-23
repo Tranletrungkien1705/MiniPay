@@ -13,8 +13,10 @@ public static class VietQrService
 {
     public static string BuildEmvCoPayload(string bankBin, string accountNumber, long amountVnd, string txnRef, string? merchantName = null)
     {
-        var bin = string.IsNullOrWhiteSpace(bankBin) ? "970436" : bankBin.Trim();
-        var acct = string.IsNullOrWhiteSpace(accountNumber) ? "0011004123456" : accountNumber.Trim();
+        if (string.IsNullOrWhiteSpace(bankBin) || string.IsNullOrWhiteSpace(accountNumber))
+            throw new ArgumentException("Mã QR cần mã ngân hàng và số tài khoản nhận tiền.");
+        var bin = bankBin.Trim();
+        var acct = accountNumber.Trim();
 
         // Tag 38: Merchant Account Information (NAPAS GUID A000000727)
         var bankInfo = Tlv("00", bin) + Tlv("01", acct);
@@ -68,6 +70,31 @@ public static class VietQrService
             }
         }
         return crc.ToString("X4");
+    }
+
+    public const string NoEscrowAccount = "Chưa khai báo tài khoản nhận tiền (Escrow). Hãy thêm tài khoản trong Danh mục trước khi tạo mã QR.";
+
+    /// <summary>QR vào đúng tài khoản nhận tiền của đơn vị (hoặc của nền tảng). Trả chuỗi rỗng khi chưa khai báo; không dùng tài khoản mặc định.</summary>
+    public static async Task<string> BuildEscrowQrAsync(AppDbContext db, Guid orgId, long amount, string txnRef, string merchantName, CancellationToken ct = default)
+    {
+        var a = await db.BankAccounts.AsNoTracking()
+            .Where(x => x.Purpose == "Escrow" && x.IsActive && (x.OrgId == orgId || x.OrgId == null) && x.AccountNumber != "" && x.BankBin != "")
+            .OrderByDescending(x => x.OrgId == orgId).ThenByDescending(x => x.IsDefault).ThenBy(x => x.Id)
+            .FirstOrDefaultAsync(ct);
+        return a is null ? "" : BuildEmvCoPayload(a.BankBin, a.AccountNumber, amount, txnRef, merchantName);
+    }
+
+    /// <summary>Ghi nhận đã thu tiền: đổi trạng thái và ghi sổ cái cùng lúc, dùng chung cho cổng, IPN và xác nhận tay.</summary>
+    public static async Task MarkPaidAsync(AppDbContext db, PaymentIntent p)
+    {
+        p.Status = PayStatus.Paid;
+        p.PaidAt = DateTime.Now;
+        p.ReceivedAmount = p.Amount;
+        if (p.PlatformFeeAmount == 0)
+            (p.PlatformFeeAmount, p.VatOnFeeAmount, p.NetAmount) = await ComputeMdrAsync(db, p.OrgId, p.Provider, p.Amount);
+        await PostLedgerAsync(db, p.OrgId, LedgerBucket.EscrowAsset, "Credit", p.Amount, "PaymentIntent", p.TxnRef, $"Thu hộ giao dịch {p.TxnRef}");
+        await PostLedgerAsync(db, p.OrgId, LedgerBucket.PendingUnreconciled, "Credit", p.NetAmount, "PaymentIntent", p.TxnRef, $"Ghi nhận số dư chờ đối soát {p.TxnRef}");
+        await PostLedgerAsync(db, p.OrgId, LedgerBucket.PlatformFeeRevenue, "Credit", p.PlatformFeeAmount + p.VatOnFeeAmount, "PaymentIntent", p.TxnRef, $"Phí MDR + VAT {p.TxnRef}");
     }
 
     public static string MapProviderToChannel(string? provider) => (provider ?? "").Trim().ToLowerInvariant() switch

@@ -610,7 +610,7 @@ public sealed class RecurringBillingService(AppDbContext db, ILogger<RecurringBi
         var invCode = $"RINV-{now:yyyyMMdd}-{Random.Shared.Next(1000, 9999)}";
 
         var (mdr, mdrVat, net) = await VietQrService.ComputeMdrAsync(db, schedule.OrgId, "vietqr", total);
-        var qrContent = VietQrService.BuildEmvCoPayload("970436", "0011004123456", total, txnRef, "MINIPAY SUBSCRIPTION");
+        var qrContent = await VietQrService.BuildEscrowQrAsync(db, schedule.OrgId, total, txnRef, "MINIPAY SUBSCRIPTION", ct);
         var payment = new PaymentIntent
         {
             OrgId = schedule.OrgId,

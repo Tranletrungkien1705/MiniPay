@@ -321,12 +321,8 @@ public sealed class CreateVietQrPaymentDraftTool(IServiceScopeFactory scopeFacto
         var orderInfo = PayCopilotHelper.ExtractStringArg(arguments, "orderInfo") ?? $"Thanh toan VietQR don {orderId}";
         var txnRef = $"TXN-VQR-{DateTime.Now:yyyyMMddHHmmss}-{Random.Shared.Next(100, 999)}";
 
-        var bankParser = await db.BankCatalogAndParsers.FirstOrDefaultAsync(b => b.BankCode == bankCode, ct);
-        var escrowAcc = await db.BankAccounts.FirstOrDefaultAsync(a => a.Purpose == "Escrow" && a.IsActive, ct);
-        var bankBin = bankParser?.NapasBin ?? escrowAcc?.BankBin ?? "970436";
-        var acctNo = escrowAcc?.AccountNumber ?? "0011004123456";
-
-        var qrPayload = VietQrService.BuildEmvCoPayload(bankBin, acctNo, amount, txnRef, "MINIPAY");
+        var qrPayload = await VietQrService.BuildEscrowQrAsync(db, orgId, amount, txnRef, "MINIPAY", ct);
+        if (qrPayload == "") return new CopilotToolResult(VietQrService.NoEscrowAccount);
         var (mdr, vat, net) = await VietQrService.ComputeMdrAsync(db, orgId, "vietqr", amount);
 
         var intent = new PaymentIntent
@@ -371,7 +367,7 @@ public sealed class CreateVietQrPaymentDraftTool(IServiceScopeFactory scopeFacto
                     [
                         txnRef,
                         orderId,
-                        $"{bankCode} ({bankBin})",
+                        bankCode,
                         amount.ToString("N0") + " đ",
                         (mdr + vat).ToString("N0") + " đ",
                         net.ToString("N0") + " đ",
