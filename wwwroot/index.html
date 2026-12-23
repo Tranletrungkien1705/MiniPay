@@ -15,14 +15,27 @@
       href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap"
       rel="stylesheet"
     />
-    <script type="module" crossorigin src="/assets/index-CW1Vjv_j.js"></script>
+    <script type="module" crossorigin src="/assets/index-DTNTRl-u.js"></script>
     <link rel="modulepreload" crossorigin href="/assets/vendor-react-ClEUTj8a.js">
     <link rel="modulepreload" crossorigin href="/assets/vendor-router-nCokFlz8.js">
-    <link rel="modulepreload" crossorigin href="/assets/vinacore-ui-FP1TWjPr.js">
-    <link rel="stylesheet" crossorigin href="/assets/vinacore-ui-D0Nza3-7.css">
-    <link rel="stylesheet" crossorigin href="/assets/index-Hcv2kGM0.css">
+    <link rel="modulepreload" crossorigin href="/assets/vinacore-ui-D_U_AMlD.js">
+    <link rel="stylesheet" crossorigin href="/assets/vinacore-ui-DMjxs8kc.css">
+    <link rel="stylesheet" crossorigin href="/assets/index-NhQpWY1D.css">
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <style>
+        .vm-boot { position: fixed; inset: 0; display: grid; place-items: center; background: #f1f9f5; }
+        .vm-boot svg { width: 72px; height: 72px; overflow: visible; }
+        .vm-boot circle { fill: none; stroke: #00804a; stroke-width: 3; stroke-linecap: round; stroke-dasharray: 60 130; transform-origin: 36px 36px; animation: vm-boot-a 1.4s linear infinite; }
+        .vm-boot path { fill: #e8833a; transform-origin: 36px 36px; animation: vm-boot-b 1.8s cubic-bezier(0.6, 0, 0.3, 1) infinite; }
+        @keyframes vm-boot-a { to { transform: rotate(360deg); } }
+        @keyframes vm-boot-b { 50% { transform: rotate(200deg); } 100% { transform: rotate(360deg); } }
+        @media (prefers-reduced-motion: reduce) { .vm-boot * { animation: none !important; } }
+      </style>
+      <div class="vm-boot" role="status" aria-label="Đang tải">
+        <svg viewBox="0 0 72 72" aria-hidden="true"><circle cx="36" cy="36" r="30" /><path d="M36 14l6 22-6 22-6-22z" /></svg>
+      </div>
+    </div>
   </body>
 </html>

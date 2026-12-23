@@ -380,6 +380,9 @@ svg { max-width: 100%; height: auto; }
 
 /* Overview: one page read top to bottom. 8px spacing scale, 15px text, one accent. */
 html body .vsky-main:has(.ov) { background: linear-gradient(180deg, #dff1ea 0, #f1f9f5 300px, #fcfdfc 620px); }
+html body .vsky-main:has(.ov) { position: relative; isolation: isolate; overflow-x: clip; }
+.ov-flow { inset: 0 calc(50% - 50vw) auto; height: 640px; opacity: 0.75; -webkit-mask: linear-gradient(#000 55%, transparent); mask: linear-gradient(#000 55%, transparent); }
+.ov-ticker { display: grid; gap: 12px; margin-bottom: -32px; min-height: 38px; align-content: end; }
 html body .vsky-main:has(.ov) > * { max-width: 1180px; margin-left: auto; margin-right: auto; }
 .ov { display: grid; gap: 72px; padding: 32px 0 96px; font-size: 15px; line-height: 1.6; color: #1d2b26; }
 .ov > *, .ov-pair > *, .ov-top > * { min-width: 0; }

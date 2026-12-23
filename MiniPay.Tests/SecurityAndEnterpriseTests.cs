@@ -39,6 +39,17 @@ public class SecurityAndEnterpriseTests
         }
     }
 
+    // Windows can hold the file a moment after the host stops; a leftover temp file must not fail a passing test
+    private static void DeleteDb(string dbFile)
+    {
+        SqliteConnection.ClearAllPools();
+        for (var i = 0; i < 20; i++)
+        {
+            try { File.Delete(dbFile); return; }
+            catch (IOException) { Thread.Sleep(100); }
+        }
+    }
+
     private static WebApplicationFactory<Program> CreateFactory(string dbFile, bool withAuth)
     {
         return new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
@@ -94,8 +105,7 @@ public class SecurityAndEnterpriseTests
         }
         finally
         {
-            SqliteConnection.ClearAllPools();
-            if (File.Exists(dbFile)) File.Delete(dbFile);
+            DeleteDb(dbFile);
         }
     }
 
@@ -183,8 +193,7 @@ public class SecurityAndEnterpriseTests
         }
         finally
         {
-            SqliteConnection.ClearAllPools();
-            if (File.Exists(dbFile)) File.Delete(dbFile);
+            DeleteDb(dbFile);
         }
     }
 
@@ -248,8 +257,7 @@ public class SecurityAndEnterpriseTests
         }
         finally
         {
-            SqliteConnection.ClearAllPools();
-            if (File.Exists(dbFile)) File.Delete(dbFile);
+            DeleteDb(dbFile);
         }
     }
 
@@ -353,8 +361,7 @@ public class SecurityAndEnterpriseTests
         }
         finally
         {
-            SqliteConnection.ClearAllPools();
-            if (File.Exists(dbFile)) File.Delete(dbFile);
+            DeleteDb(dbFile);
         }
     }
 }

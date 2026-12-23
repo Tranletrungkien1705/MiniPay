@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { apiFetch, exportCurrentTable, fmtDate, fmtMoney, fmtProvider, statusBadgeInfo } from '../api/client';
-import { useVinaPageExport, VinaWorkflowMap, VinaWorkflowStep } from '../vinacore-ui';
+import { useVinaPageExport, VinaCursor, VinaFlowBackground, VinaMarquee, VinaWorkflowMap, VinaWorkflowStep } from '../vinacore-ui';
 
 interface OverviewPageProps {
   authenticated: boolean;
@@ -248,6 +248,12 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ authenticated, sessi
 
   return (
     <div className="ov">
+      <VinaCursor />
+      <VinaFlowBackground className="ov-flow" />
+      <div className="ov-ticker">
+        <VinaMarquee label="Giao dịch vừa phát sinh" items={payments.slice(0, 8).map((p: any) => `${p.txnRef} · ${fmtMoney(p.amount)} · ${statusBadgeInfo(p.status).label}`)} />
+        <div className="vm-led" />
+      </div>
       <section className="ov-top">
         <div>
           <h2 className="ov-lead">Tổng tiền đã thu</h2>
@@ -281,7 +287,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ authenticated, sessi
         </div>
       </section>
 
-      <section>
+      <section className="vm-reveal">
         <header className="ov-head">
           <h2>Tiền trong tài khoản đảm bảo</h2>
           <Link to="/settlements?tab=escrow" className="ov-link">Kiểm kê</Link>
@@ -325,7 +331,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ authenticated, sessi
         </Load>
       </section>
 
-      <div className="ov-pair">
+      <div className="ov-pair vm-reveal">
         <section>
           <header className="ov-head">
             <h2>Doanh số theo kênh</h2>
