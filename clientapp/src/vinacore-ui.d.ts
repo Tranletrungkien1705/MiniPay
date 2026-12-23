@@ -78,7 +78,6 @@ export interface VinaWorkflowMapProps {
 }
 
 export const VinaWorkflowMap: React.FC<VinaWorkflowMapProps>;
-export const VinaCursor: React.FC;
 export const VinaFlowBackground: React.FC<{ className?: string }>;
 export const VinaMarquee: React.FC<{ items: string[]; label: string }>;
 

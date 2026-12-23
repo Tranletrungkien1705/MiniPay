@@ -429,7 +429,7 @@ html body .vsky-main:has(.ov) > * { max-width: 1180px; margin-left: auto; margin
 .ov-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .vc-skel { margin-top: 8px; border-radius: 12px; background: #e9f1ed; animation: ov-pulse 1.4s ease-in-out infinite alternate; }
 @keyframes ov-pulse { to { opacity: 0.5; } }
-@media (prefers-reduced-motion: reduce) { .vc-skel { animation: none; } }
+
 /* round Copilot button here, so it never covers a figure */
 body:has(.ov) { --vc-fab-label: none; --vc-fab-padding: 0; }
 @media (max-width: 900px) {

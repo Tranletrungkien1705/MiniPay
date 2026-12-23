@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { apiFetch, exportCurrentTable, fmtDate, fmtMoney, fmtProvider, statusBadgeInfo } from '../api/client';
-import { useVinaPageExport, VinaCursor, VinaFlowBackground, VinaMarquee, VinaWorkflowMap, VinaWorkflowStep } from '../vinacore-ui';
+import { useVinaPageExport, VinaFlowBackground, VinaMarquee, VinaWorkflowMap, VinaWorkflowStep } from '../vinacore-ui';
 
 interface OverviewPageProps {
   authenticated: boolean;
@@ -248,7 +248,6 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ authenticated, sessi
 
   return (
     <div className="ov">
-      <VinaCursor />
       <VinaFlowBackground className="ov-flow" />
       <div className="ov-ticker">
         <VinaMarquee label="Giao dịch vừa phát sinh" items={payments.slice(0, 8).map((p: any) => `${p.txnRef} · ${fmtMoney(p.amount)} · ${statusBadgeInfo(p.status).label}`)} />
