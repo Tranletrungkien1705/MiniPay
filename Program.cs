@@ -162,6 +162,7 @@ app.Use(async (ctx, next) =>
 FleetObs.ReportLicense(ssoAuthority, "minipay");
 app.UseAuthentication();
 app.UseAuthorization();
+app.Use(MiniPay.Services.AccountGate.InvokeAsync);
 
 // Đảm bảo DB seed hoàn tất trước khi xử lý các route /api/* cần DB (không block /healthz)
 app.Use(async (ctx, next) =>
