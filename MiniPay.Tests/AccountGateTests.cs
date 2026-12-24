@@ -21,7 +21,7 @@ public class AccountGateTests
 {
     private static readonly SymmetricSecurityKey Key = new(Encoding.UTF8.GetBytes(Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N")));
     private static readonly string[] Reads = ["/api/spa/payments", "/api/reconcile/summary"];
-    private static readonly string[] Public = ["/healthz", "/api/pay/return"];
+    private static readonly string[] Public = ["/healthz", "/", "/api/v1/vina-media", "/api/pay/return"];
 
     // "vai|tổ chức"; nhiều vai cách nhau bằng dấu phẩy, giống token MiniSSO phát ra.
     private static string Token(string who)
@@ -66,6 +66,8 @@ public class AccountGateTests
             return (res.StatusCode, await res.Content.ReadAsStringAsync());
         }
 
+        var asset = "/assets/" + Path.GetFileName(Directory.GetFiles(Path.Combine(app.Services.GetRequiredService<IWebHostEnvironment>().WebRootPath, "assets"), "*.js")[0]);
+        Assert.Equal(HttpStatusCode.OK, (await Call(null, asset)).Code);
         foreach (var path in Reads) Assert.Equal(HttpStatusCode.Unauthorized, (await Call(null, path)).Code);
         foreach (var who in new[] { "User|CHUA-GAN", "Admin|chua-gan", "service|", "VaiLa|ACME", "|ACME" })
         {
@@ -75,8 +77,12 @@ public class AccountGateTests
                 Assert.True(code == HttpStatusCode.Forbidden, $"{who} {path}: {code}");
                 Assert.Equal(AccountGate.Message, JsonDocument.Parse(text).RootElement.GetProperty("error").GetString());
             }
-            foreach (var path in Public) Assert.Equal((await Call(null, path)).Code, (await Call(who, path)).Code);
+            // Trang công khai trả đúng như khách: không thấy vai hay tổ chức trong phiên bị khóa.
+            foreach (var path in Public.Append(asset)) Assert.Equal(await Call(null, path), await Call(who, path));
+            Assert.Equal(HttpStatusCode.Forbidden, (await Call(who, "POST /api/v1/copilot/chat")).Code);
         }
+        Assert.Equal(HttpStatusCode.OK, (await Call("User|CHUA-GAN", "/api/auth/session")).Code);
+        Assert.Equal(HttpStatusCode.OK, (await Call("User|CHUA-GAN", "POST /api/auth/logout")).Code);
         foreach (var who in new[] { "User|ACME", "Sales|ACME", "Dealer|ACME", "User|", "Sales,VaiLa|", "Quản lý|", "ThuQuy|" })
             foreach (var path in Reads)
             {

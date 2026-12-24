@@ -16,6 +16,8 @@ public static class AccountGate
         "quanly", "ketoan", "finance", "treasury", "treasurer", "thuquy", "thủ quỹ", "reconciler", "doisoat", "đối soát"
     };
     private static readonly string[] Open = ["/api/auth", "/api/v1/auth", "/api/v1/consent", "/api/whoami", "/api/me"];
+    // Tự kiểm phiên bên trong hoặc chưa khai báo quyền: chặn ngay tại đây.
+    private static readonly string[] SelfChecked = ["/api/v1/copilot/chat", "/api/v1/copilot/confirm", "/api/v1/copilot/cancel"];
 
     public static bool IsBlocked(ClaimsPrincipal user) => user.Identity?.IsAuthenticated == true
         && (user.Claims.Any(c => c.Type == "tenant" && c.Value.Equals("CHUA-GAN", StringComparison.OrdinalIgnoreCase))
@@ -24,12 +26,20 @@ public static class AccountGate
 
     public static async Task InvokeAsync(HttpContext ctx, RequestDelegate next)
     {
-        if (IsBlocked(ctx.User) && !Open.Any(p => ctx.Request.Path.StartsWithSegments(p))
-            && (!await IsPublicAsync(ctx)))
+        bool In(string[] paths) => paths.Any(p => ctx.Request.Path.StartsWithSegments(p));
+        if (IsBlocked(ctx.User) && !In(Open))
         {
-            ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
-            await ctx.Response.WriteAsJsonAsync(new { error = Message });
-            return;
+            if (In(SelfChecked) || !await IsPublicAsync(ctx))
+            {
+                ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
+                await ctx.Response.WriteAsJsonAsync(new { error = Message });
+                return;
+            }
+            // Trang công khai vẫn mở, nhưng tài khoản bị khóa chỉ là khách: bỏ phiên để phía sau không đọc được vai hay tổ chức.
+            ctx.User = new ClaimsPrincipal(new ClaimsIdentity());
+            ctx.Request.Headers.Remove("Authorization");
+            ctx.Request.Headers.Cookie = string.Join("; ", ctx.Request.Headers.Cookie.ToString()
+                .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Where(c => !c.StartsWith("vc_access_token=")));
         }
         await next(ctx);
     }
