@@ -42,6 +42,12 @@ public class BugFixes1223Tests : IDisposable
         Assert.Contains("111222333", qr);
         Assert.Contains("970422", qr); // mã ngân hàng đi cùng số tài khoản
         Assert.DoesNotContain("0011004123456", qr);
+
+        // Mã dài hơn 25 ký tự bị cắt trong QR nên không được dùng.
+        var code = VietQrService.NewTxnRef("SUB", DateTime.Now);
+        Assert.Equal(25, code.Length);
+        Assert.Contains(code, await VietQrService.BuildEscrowQrAsync(db, OrgA, 1000, code, "X"));
+        await Assert.ThrowsAsync<ArgumentException>(() => VietQrService.BuildEscrowQrAsync(db, OrgA, 1000, code + "1", "X"));
     }
 
     [Fact]

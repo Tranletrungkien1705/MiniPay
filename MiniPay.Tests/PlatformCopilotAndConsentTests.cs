@@ -227,7 +227,7 @@ public class PlatformCopilotAndConsentTests
                 Assert.NotNull(savedPay);
                 Assert.Equal(2_500_000, savedPay!.Amount);
                 Assert.Equal("ORD-COPILOT-99", savedPay.OrderId);
-                Assert.False(string.IsNullOrWhiteSpace(savedPay.VietQrPayload));
+                Assert.Contains(createdTxnRef, savedPay.VietQrPayload); // QR mang đủ mã để đối soát
             }
 
             // Tool 4: run_fee_audit_check -> Confirm Card -> persists AuditLog & BankFeeAuditItem

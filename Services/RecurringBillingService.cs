@@ -342,6 +342,7 @@ public sealed class RecurringBillingService(AppDbContext db, ILogger<RecurringBi
             return (true, "Thuê bao đang Tạm dừng. Vui lòng kích hoạt lại trước khi phát hành hóa đơn.", schedule, null, null);
 
         var invoice = await GenerateInvoiceForScheduleAsync(schedule, ct);
+        if (invoice is null) return (true, "Lịch này vừa được phát hành, hãy tải lại.", schedule, null, null);
         var now = DateTime.UtcNow;
         var run = new RecurringRunHistory
         {
@@ -387,8 +388,7 @@ public sealed class RecurringBillingService(AppDbContext db, ILogger<RecurringBi
         var invoices = new List<RecurringInvoice>();
         foreach (var schedule in dueSchedules)
         {
-            var inv = await GenerateInvoiceForScheduleAsync(schedule, ct);
-            invoices.Add(inv);
+            if (await GenerateInvoiceForScheduleAsync(schedule, ct) is { } inv) invoices.Add(inv);
         }
 
         var totalBilled = invoices.Sum(i => i.TotalAmountVnd);
@@ -458,8 +458,9 @@ public sealed class RecurringBillingService(AppDbContext db, ILogger<RecurringBi
             var generated = new List<RecurringInvoice>();
             foreach (var schedule in due)
             {
-                generated.Add(await GenerateInvoiceForScheduleAsync(schedule, ct));
+                if (await GenerateInvoiceForScheduleAsync(schedule, ct) is { } inv) generated.Add(inv);
             }
+            if (generated.Count == 0) continue;
             totalGenerated += generated.Count;
             db.RecurringRunHistories.Add(new RecurringRunHistory
             {
@@ -601,13 +602,22 @@ public sealed class RecurringBillingService(AppDbContext db, ILogger<RecurringBi
         return new { items, totalCount, page, pageSize, totalPages };
     }
 
-    private async Task<RecurringInvoice> GenerateInvoiceForScheduleAsync(BillingSchedule schedule, CancellationToken ct)
+    /// <summary>Trả null khi lịch vừa được nơi khác (tác vụ nền, chạy lô, phát hành ngay) phát hành.</summary>
+    private async Task<RecurringInvoice?> GenerateInvoiceForScheduleAsync(BillingSchedule schedule, CancellationToken ct)
     {
         var now = DateTime.UtcNow;
+        var next = AdvanceNextRun(now, schedule.IntervalUnit, schedule.IntervalCount, schedule.DayOfMonth);
+        // Nhận lịch, khoản thanh toán và hóa đơn nằm chung một giao dịch: hỏng giữa chừng thì không còn lại gì.
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var claimed = await db.BillingSchedules
+            .Where(s => s.Id == schedule.Id && s.NextRunAtUtc == schedule.NextRunAtUtc && s.Status != "Paused")
+            .ExecuteUpdateAsync(u => u.SetProperty(s => s.NextRunAtUtc, next), ct);
+        if (claimed == 0) return null;
+
         var vat = (long)Math.Round(schedule.AmountVnd * 0.10m, MidpointRounding.AwayFromZero);
         var total = schedule.AmountVnd + vat;
-        var txnRef = $"TXN-SUB-{now:yyyyMMddHHmmss}-{Random.Shared.Next(100, 999)}";
-        var invCode = $"RINV-{now:yyyyMMdd}-{Random.Shared.Next(1000, 9999)}";
+        var txnRef = VietQrService.NewTxnRef("SUB", now);
+        var invCode = $"RINV-{now:yyyyMMdd}-{txnRef[^10..]}";
 
         var (mdr, mdrVat, net) = await VietQrService.ComputeMdrAsync(db, schedule.OrgId, "vietqr", total);
         var qrContent = await VietQrService.BuildEscrowQrAsync(db, schedule.OrgId, total, txnRef, "MINIPAY SUBSCRIPTION", ct);
@@ -656,10 +666,12 @@ public sealed class RecurringBillingService(AppDbContext db, ILogger<RecurringBi
         db.RecurringInvoices.Add(invoice);
 
         schedule.LastRunAtUtc = now;
-        schedule.NextRunAtUtc = AdvanceNextRun(now, schedule.IntervalUnit, schedule.IntervalCount, schedule.DayOfMonth);
+        schedule.NextRunAtUtc = next;
         schedule.TotalRunsCount += 1;
         schedule.TotalBilledVnd += total;
         schedule.UpdatedAtUtc = now;
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
 
         return invoice;
     }
@@ -737,6 +749,8 @@ public sealed class AutoRenewalWorker(
             try
             {
                 using var scope = scopeFactory.CreateScope();
+                // Hai tiến trình cùng chạy lúc deploy: tiến trình sau đợi rồi mới xét, để không làm trùng.
+                await using var one = await VinaCore.Core.Data.VinaSafeMigrator.LockStartupAsync(scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.GetConnectionString()!, "minipay-recurring", stoppingToken);
                 var svc = scope.ServiceProvider.GetRequiredService<RecurringBillingService>();
                 await svc.ProcessDueSchedulesAllOrgsAsync(stoppingToken);
             }

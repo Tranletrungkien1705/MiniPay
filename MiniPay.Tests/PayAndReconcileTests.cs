@@ -19,6 +19,33 @@ public class PayAndReconcileTests
         return (db, new ReconcileService(db), conn);
     }
 
+    /// <summary>Mã cũ 26 ký tự, nội dung VietQR chỉ mang 25 ký tự đầu.</summary>
+    [Theory]
+    [InlineData("TXN-SUB-20261201080000-12", 2_000_000, false, true)]
+    [InlineData("TXN-SUB-20261201080000-12", 1_000_000, false, false)] // sai số tiền
+    [InlineData("TXN-SUB-20261201080000-12", 2_000_000, true, false)] // hai mã chỉ khác số cuối
+    [InlineData("TXN-SUB-20261201080000-129", 2_000_000, false, false)] // mã đủ của khoản khác
+    public async Task Cut_reference_is_matched_only_when_one_payment_and_the_amount_agree(string memo, long amount, bool twin, bool matched)
+    {
+        var (db, svc, conn) = await NewCtx();
+        using var _conn = conn;
+        var org = TenantContext.DefaultOrgId;
+        PaymentIntent Old(string last) => new() { OrgId = org, TxnRef = "TXN-SUB-20261201080000-12" + last, OrderId = "RINV-CU-" + last, Amount = 2_000_000, Provider = "vietqr", Status = PayStatus.Pending };
+        db.Payments.Add(Old("3"));
+        if (twin) db.Payments.Add(Old("4"));
+        await db.SaveChangesAsync();
+
+        // Một dòng có mã ở nội dung chuyển khoản, một dòng ngân hàng tách sẵn mã ra cột riêng.
+        foreach (var (no, code, text) in new[] { ("B1", (string?)null, "CK " + memo), ("B2", memo, "") })
+        {
+            var batch = await svc.ExecuteReconcileAsync(org, "REC-CUT-" + no, "VCB", "001100", DateTime.Today, [new(no, code, amount, text, DateTime.Now, "1", "2")]);
+            var row = Assert.Single(batch.Details);
+            var paid = matched && no == "B1"; // trả lần hai cho khoản đã đối soát thì chờ người xem
+            Assert.Equal(paid ? MatchStatus.Matched : MatchStatus.NotFound, row.MatchStatus);
+            Assert.Equal(matched ? 1 : 0, await db.Payments.CountAsync(p => p.TxnRef.StartsWith("TXN-SUB-20261201080000") && p.Status == PayStatus.Paid));
+        }
+    }
+
     [Fact]
     public async Task ExecuteReconcile_AutoConfirmsPendingPayment_WhenMatched()
     {

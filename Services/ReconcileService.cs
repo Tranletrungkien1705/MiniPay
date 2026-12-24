@@ -304,11 +304,23 @@ public sealed class ReconcileService(AppDbContext db)
             return pByOrd;
         if (!string.IsNullOrWhiteSpace(detail.Remark))
         {
-            return systemPayments.FirstOrDefault(p =>
+            var byRemark = systemPayments.FirstOrDefault(p =>
                 detail.Remark.Contains(p.TxnRef, StringComparison.OrdinalIgnoreCase) ||
                 (!string.IsNullOrWhiteSpace(p.OrderId) && detail.Remark.Contains(p.OrderId, StringComparison.OrdinalIgnoreCase)));
+            if (byRemark != null) return byRemark;
         }
-        return null;
+
+        // Mã cũ dài hơn 25 ký tự bị cắt đuôi trong nội dung VietQR: chỉ tự khớp khi đúng một khoản trùng phần đầu và đúng số tiền,
+        // còn lại để "không tìm thấy" cho người đối soát.
+        var cut = systemPayments.Where(p => p.TxnRef.Length > VietQrService.MaxRefLength && (HasCutRef(detail.TxnRef, p.TxnRef) || HasCutRef(detail.Remark, p.TxnRef))).Take(2).ToList();
+        return cut.Count == 1 && cut[0].Amount == detail.Amount && !cut[0].IsReconciled ? cut[0] : null;
+    }
+
+    private static bool HasCutRef(string? text, string txnRef)
+    {
+        var at = text?.IndexOf(txnRef[..VietQrService.MaxRefLength], StringComparison.OrdinalIgnoreCase) ?? -1;
+        // Sau phần đầu còn chữ hoặc số nghĩa là mã khác, không phải mã bị cắt.
+        return at >= 0 && (at + VietQrService.MaxRefLength == text!.Length || !char.IsLetterOrDigit(text[at + VietQrService.MaxRefLength]));
     }
 
     private async Task MarkPaymentMatchedAsync(PaymentIntent pay, ReconcileBatch batch, ReconcileDetail detail)

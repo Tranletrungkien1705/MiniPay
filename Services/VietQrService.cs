@@ -11,6 +11,13 @@ namespace MiniPay.Services;
 /// </summary>
 public static class VietQrService
 {
+    /// <summary>Số ký tự tối đa của mã giao dịch trong nội dung VietQR.</summary>
+    public const int MaxRefLength = 25;
+
+    /// <summary>Mã giao dịch vừa đúng nội dung VietQR; kind gồm 3 chữ. Phần ngẫu nhiên đủ dài vì chạy lô lập nhiều khoản trong một giây.</summary>
+    public static string NewTxnRef(string kind, DateTime now)
+        => $"TXN-{kind}-{now:yyMMdd}-{Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(5))}";
+
     public static string BuildEmvCoPayload(string bankBin, string accountNumber, long amountVnd, string txnRef, string? merchantName = null)
     {
         if (string.IsNullOrWhiteSpace(bankBin) || string.IsNullOrWhiteSpace(accountNumber))
@@ -24,7 +31,7 @@ public static class VietQrService
 
         // Tag 62: Additional Data Field Template (Subtag 08: Purpose / TxnRef)
         var cleanRef = new string(txnRef.Where(c => char.IsLetterOrDigit(c) || c == '-' || c == '_').ToArray());
-        if (cleanRef.Length > 25) cleanRef = cleanRef[..25];
+        if (cleanRef.Length > MaxRefLength) cleanRef = cleanRef[..MaxRefLength];
         var tag62 = Tlv("08", cleanRef);
 
         var sb = new StringBuilder();
@@ -77,6 +84,7 @@ public static class VietQrService
     /// <summary>QR vào đúng tài khoản nhận tiền của đơn vị (hoặc của nền tảng). Trả chuỗi rỗng khi chưa khai báo; không dùng tài khoản mặc định.</summary>
     public static async Task<string> BuildEscrowQrAsync(AppDbContext db, Guid orgId, long amount, string txnRef, string merchantName, CancellationToken ct = default)
     {
+        if (txnRef.Length > MaxRefLength) throw new ArgumentException($"Mã giao dịch dài hơn {MaxRefLength} ký tự sẽ bị cắt trong QR và không đối soát được.", nameof(txnRef));
         var a = await db.BankAccounts.AsNoTracking()
             .Where(x => x.Purpose == "Escrow" && x.IsActive && (x.OrgId == orgId || x.OrgId == null) && x.AccountNumber != "" && x.BankBin != "")
             .OrderByDescending(x => x.OrgId == orgId).ThenByDescending(x => x.IsDefault).ThenBy(x => x.Id)

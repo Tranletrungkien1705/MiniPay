@@ -319,7 +319,7 @@ public sealed class CreateVietQrPaymentDraftTool(IServiceScopeFactory scopeFacto
         var bankCode = PayCopilotHelper.ExtractBankCode(arguments, "VCB");
         var orderId = PayCopilotHelper.ExtractOrderId(arguments);
         var orderInfo = PayCopilotHelper.ExtractStringArg(arguments, "orderInfo") ?? $"Thanh toan VietQR don {orderId}";
-        var txnRef = $"TXN-VQR-{DateTime.Now:yyyyMMddHHmmss}-{Random.Shared.Next(100, 999)}";
+        var txnRef = VietQrService.NewTxnRef("VQR", DateTime.Now);
 
         var qrPayload = await VietQrService.BuildEscrowQrAsync(db, orgId, amount, txnRef, "MINIPAY", ct);
         if (qrPayload == "") return new CopilotToolResult(VietQrService.NoEscrowAccount);

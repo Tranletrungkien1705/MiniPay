@@ -468,7 +468,7 @@ public sealed class ExportService
         {
             pageNum++;
             var page = doc.AddPage();
-            page.Size = PageSize.A4;
+            page.Size = headers.Length > 28 ? PageSize.A2 : headers.Length > 14 ? PageSize.A3 : PageSize.A4;
             page.Orientation = landscape ? PageOrientation.Landscape : PageOrientation.Portrait;
 
             using var gfx = XGraphics.FromPdfPage(page);
@@ -501,7 +501,8 @@ public sealed class ExportService
             }
 
             // Table Header
-            var colWidths = colWeights.Select(w => contentW * (w / totalWeight)).ToArray();
+            var minW = Math.Min(30, contentW / headers.Length); // cột nào cũng đủ chỗ cho lề ô, không âm
+            var colWidths = colWeights.Select(w => minW + (contentW - minW * headers.Length) * (w / totalWeight)).ToArray();
             var hdrH = 21.0;
             double cx = margin;
             for (var c = 0; c < headers.Length; c++)
