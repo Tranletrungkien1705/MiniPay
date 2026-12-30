@@ -2,6 +2,7 @@ import React from 'react';
 
 export interface VinaPageExportConfig {
   title?: string;
+  screenKey?: string;
   onExportExcel: () => Promise<void> | void;
   onExportPdf: () => Promise<void> | void;
 }
@@ -69,6 +70,7 @@ export interface VinaWorkflowStep {
 
 export interface VinaWorkflowMapProps {
   title?: string;
+  screenKey?: string;
   subtitle?: string;
   steps?: VinaWorkflowStep[];
   activeStepId?: string | null;

@@ -13,10 +13,13 @@ import { BackdropModal } from './BackdropModal';
 
 export interface SessionInfo {
   authenticated: boolean;
+  userId?: string;
+  revoked?: boolean;
   name?: string;
   email?: string;
   tenant?: string;
   roles?: string[];
+  appAccess?: string[];
   ssoLoginUrl?: string;
   ssoPortalUrl?: string;
   ssoAuthority?: string;
@@ -178,8 +181,10 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
   };
 
   const exportAllowed = EXPORT_ROUTES.some((p) => location.pathname.startsWith(p));
-  const canExcel = exportAllowed && !!exportConfig?.onExportExcel;
-  const canPdf = exportAllowed && !!exportConfig?.onExportPdf;
+  const masterRoute = location.pathname.startsWith('/masters/');
+  const currentOwner = !masterRoute || exportConfig?.screenKey === 'pay-master:' + location.pathname.slice('/masters/'.length);
+  const canExcel = exportAllowed && currentOwner && !!exportConfig?.onExportExcel;
+  const canPdf = exportAllowed && currentOwner && !!exportConfig?.onExportPdf;
 
   const handleScreenExport = async (type: 'xlsx' | 'pdf') => {
     if (exportBusy) return;
@@ -187,6 +192,7 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
       startSsoLogin();
       return;
     }
+    if (masterRoute && !currentOwner) return;
     const handler = type === 'xlsx' ? exportConfig?.onExportExcel : exportConfig?.onExportPdf;
     if (!handler) {
       onFlash(`Màn hình "${currentNav.label}" đang tải dữ liệu để xuất ${type.toUpperCase()}. Vui lòng thử lại sau giây lát.`, false);
@@ -356,20 +362,20 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
 
       <main className="vsky-main">
         {session?.authenticated && (
-          <div className="vc-subbar">
+          <div className={"vc-subbar" + (masterRoute ? " pmw-subbar" : "")}>
             <div className="breadcrumb">
               <span>{currentNav.groupTitle}</span>
               <span>/</span>
               <strong>{currentNav.label}</strong>
             </div>
             <div className="row">
-              {canExcel && (
-                <button type="button" className="btn ghost sm" disabled={!!exportBusy} onClick={() => handleScreenExport('xlsx')}>
+              {(canExcel || masterRoute) && (
+                <button type="button" className="btn ghost sm" disabled={!canExcel || !!exportBusy} onClick={() => handleScreenExport('xlsx')}>
                   {exportBusy === 'xlsx' ? 'Đang xuất...' : 'Xuất Excel (.xlsx)'}
                 </button>
               )}
-              {canPdf && (
-                <button type="button" className="btn ghost sm" disabled={!!exportBusy} onClick={() => handleScreenExport('pdf')}>
+              {(canPdf || masterRoute) && (
+                <button type="button" className="btn ghost sm" disabled={!canPdf || !!exportBusy} onClick={() => handleScreenExport('pdf')}>
                   {exportBusy === 'pdf' ? 'Đang tạo...' : 'In / Tải PDF'}
                 </button>
               )}

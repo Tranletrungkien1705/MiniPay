@@ -23,7 +23,7 @@ export interface ApiError extends Error {
   status?: number;
 }
 
-export async function apiFetch<T>(url: string, options: RequestInit = {}): Promise<T> {
+export async function apiFetch<T>(url: string, options: RequestInit & { noReplay?: boolean } = {}): Promise<T> {
   const headers: Record<string, string> = {
     'X-Api-Key': getApiKey(),
     ...(options.headers as Record<string, string> | undefined),
@@ -36,18 +36,21 @@ export async function apiFetch<T>(url: string, options: RequestInit = {}): Promi
     headers['Content-Type'] = 'application/json';
   }
 
-  const method = (options.method || 'GET').toUpperCase();
-  const maxAttempts = method === 'GET' ? 3 : 2;
+  const { noReplay, ...fetchOptions } = options;
+  const method = (fetchOptions.method || 'GET').toUpperCase();
+  const maxAttempts = noReplay ? 1 : method === 'GET' ? 3 : 2;
+  // Explicit one-shot caller: prevent both our retry and VinaTopbarHub's
+  // 401 refresh/replay or a native 307/308 redirect. Legacy defaults unchanged.
+  const request: RequestInit & { _vcRefreshRetried?: boolean } = {
+    ...fetchOptions, credentials: 'include', headers,
+    ...(noReplay ? { _vcRefreshRetried: true, redirect: 'error' as const } : {})
+  };
   let res: Response | null = null;
   let lastNetErr: unknown = null;
 
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     try {
-      res = await fetch(url, {
-        ...options,
-        credentials: 'include',
-        headers,
-      });
+      res = await fetch(url, request);
       if (res.status !== 502 && res.status !== 503 && res.status !== 504) break;
     } catch (netErr) {
       lastNetErr = netErr;
@@ -84,7 +87,7 @@ export async function apiFetch<T>(url: string, options: RequestInit = {}): Promi
   return (await res.text()) as unknown as T;
 }
 
-export async function downloadBinary(url: string, fallbackName: string): Promise<void> {
+export async function downloadBinary(url: string, fallbackName: string, beforeDownload?: () => boolean | Promise<boolean>): Promise<void> {
   const headers: Record<string, string> = {
     'X-Api-Key': getApiKey(),
   };
@@ -103,6 +106,7 @@ export async function downloadBinary(url: string, fallbackName: string): Promise
     throw new Error(msg);
   }
   const blob = await res.blob();
+  if (beforeDownload && !await beforeDownload()) throw new Error('Phien hoac bo loc da thay doi.');
   const objUrl = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = objUrl;
